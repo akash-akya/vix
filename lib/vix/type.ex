@@ -68,5 +68,10 @@ defmodule Vix.Type do
   defp impl("VipsSource"), do: Vips.Source
   defp impl("VipsTarget"), do: Vips.Target
   defp impl("VipsInterpolate"), do: Vips.Interpolate
+
+  # Raw C pointers, such as the `draw-point` callback and `client`
+  # arguments of `draw_line` (libvips 8.19+), can't be passed from Elixir
+  defp impl("gpointer"), do: :unsupported
+
   defp impl(_type), do: :unsupported
 end

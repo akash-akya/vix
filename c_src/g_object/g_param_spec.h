@@ -55,6 +55,10 @@ static inline bool vix_param_spec_is_object(GParamSpec *pspec) {
   return g_type_is_a(G_PARAM_SPEC_VALUE_TYPE(pspec), G_TYPE_OBJECT);
 }
 
+static inline bool vix_param_spec_is_pointer(GParamSpec *pspec) {
+  return g_type_is_a(G_PARAM_SPEC_VALUE_TYPE(pspec), G_TYPE_POINTER);
+}
+
 ERL_NIF_TERM g_param_spec_to_erl_term(ErlNifEnv *env, GParamSpec *pspec);
 
 bool erl_term_to_g_param_spec(ErlNifEnv *env, ERL_NIF_TERM term,
