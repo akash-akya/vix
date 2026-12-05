@@ -158,6 +158,11 @@ ERL_NIF_TERM g_param_spec_details(ErlNifEnv *env, GParamSpec *pspec) {
     term = ATOM_NIL; // TODO: handle default value
   } else if (vix_param_spec_is_object(pspec)) {
     term = ATOM_NIL; // TODO: handle default value
+  } else if (vix_param_spec_is_pointer(pspec)) {
+    // Raw C pointers (eg. draw_line `draw-point` and `client` in libvips
+    // 8.19+) have no default value. `Vix.Type` marks "gpointer" as
+    // unsupported, so these arguments are skipped
+    term = ATOM_NIL;
   } else {
     error("Unknown GParamSpec: %s",
           g_type_name(G_PARAM_SPEC_VALUE_TYPE(pspec)));
