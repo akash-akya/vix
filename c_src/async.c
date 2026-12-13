@@ -46,8 +46,8 @@ static ERL_NIF_TERM ATOM_VIX_RAISE;
 /* `caller_env` is the NIF env on a scheduler thread, NULL on our threads */
 static void start_job(ErlNifEnv *caller_env, Job *job);
 
-/* Call with the lock held */
-static Job *take_pending_job(void) {
+/* Call with the lock held. The caller must start any job returned. */
+static G_GNUC_WARN_UNUSED_RESULT Job *take_pending_job(void) {
   if (slots > resuming && !g_queue_is_empty(&pending)) {
     slots--;
     return g_queue_pop_head(&pending);
@@ -55,7 +55,8 @@ static Job *take_pending_job(void) {
   return NULL;
 }
 
-static void release_slot(ErlNifEnv *caller_env) {
+// A returned job already owns a slot and must be started.
+static G_GNUC_WARN_UNUSED_RESULT Job *release_slot(void) {
   Job *job;
 
   g_mutex_lock(&lock);
@@ -64,8 +65,7 @@ static void release_slot(ErlNifEnv *caller_env) {
   job = take_pending_job();
   g_mutex_unlock(&lock);
 
-  if (job)
-    start_job(caller_env, job);
+  return job;
 }
 
 static void acquire_slot(void) {
@@ -79,7 +79,7 @@ static void acquire_slot(void) {
 }
 
 void vix_async_wait(GCond *cond, GMutex *mutex) {
-  release_slot(NULL);
+  start_job(NULL, release_slot());
   g_cond_wait(cond, mutex);
 
   // do not hold the caller's lock while waiting for a slot
@@ -125,23 +125,28 @@ static gpointer run_job(gpointer data) {
   if (enif_has_pending_exception(job->env, &reason))
     result = enif_make_tuple2(job->env, ATOM_VIX_RAISE, reason);
 
-  release_slot(NULL);
+  start_job(NULL, release_slot());
   finish_job(NULL, job, result);
   return NULL;
 }
 
+// Start the selected job, if any. On failure, try the next without recursing.
 static void start_job(ErlNifEnv *caller_env, Job *job) {
-  job->thread = vips_g_thread_new("vix", run_job, job_ref(job));
+  while (job) {
+    Job *next = NULL;
+    job->thread = vips_g_thread_new("vix", run_job, job_ref(job));
 
-  if (!job->thread) {
-    // Finish on behalf of the worker that never started.
-    vips_error_clear();
-    finish_job(caller_env, job,
-               make_error(job->env, "Failed to start a thread"));
-    release_slot(caller_env);
+    if (!job->thread) {
+      // Finish on behalf of the worker that never started.
+      vips_error_clear();
+      finish_job(caller_env, job,
+                 make_error(job->env, "Failed to start a thread"));
+      next = release_slot();
+    }
+
+    job_unref(job);
+    job = next;
   }
-
-  job_unref(job);
 }
 
 static Job *new_job(ErlNifEnv *env, VixNif nif, int argc,
@@ -175,8 +180,7 @@ ERL_NIF_TERM vix_async(ErlNifEnv *env, VixNif nif, int argc,
   job = take_pending_job();
   g_mutex_unlock(&lock);
 
-  if (job)
-    start_job(env, job);
+  start_job(env, job);
 
   return ATOM_OK;
 }
