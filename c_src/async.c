@@ -31,6 +31,7 @@ typedef struct {
 } Job;
 
 static GMutex lock;
+static GMutex start_lock; // held while a job thread is created
 static GCond slot_free;
 static GCond no_jobs;
 static GQueue pending = G_QUEUE_INIT;
@@ -107,6 +108,11 @@ static gpointer run_job(gpointer data) {
 
   release_slot(NULL);
 
+  // g_thread_new() still writes to the GThread after the thread has started,
+  // so the thread must not be joined before that returns in start_job()
+  g_mutex_lock(&start_lock);
+  g_mutex_unlock(&start_lock);
+
   // a thread still running this code must be joined before the unload
   vix_cleanup_thread(g_thread_ref(g_thread_self()));
   finish_job(NULL, job, result);
@@ -114,7 +120,11 @@ static gpointer run_job(gpointer data) {
 }
 
 static void start_job(ErlNifEnv *caller_env, Job *job) {
-  GThread *thread = vips_g_thread_new("vix", run_job, job);
+  GThread *thread;
+
+  g_mutex_lock(&start_lock);
+  thread = vips_g_thread_new("vix", run_job, job);
+  g_mutex_unlock(&start_lock);
 
   if (thread) {
     g_thread_unref(thread);
