@@ -382,6 +382,24 @@ defmodule Vix.Vips.ImageTest do
       assert stat.size > 0 and stat.type == :regular
     end
 
+    test "concurrent saves of small images complete without losing a stream" do
+      # A small save can finish before its worker's thread handle is ready.
+      image = Vix.Vips.Operation.black!(64, 64, bands: 3)
+
+      1..16
+      |> Task.async_stream(
+        fn _ ->
+          Enum.each(1..100, fn _ ->
+            png = Image.write_to_stream(image, ".png") |> Enum.into(<<>>)
+            assert <<137, "PNG", _::binary>> = png
+          end)
+        end,
+        max_concurrency: 16,
+        timeout: 10_000
+      )
+      |> Enum.each(fn result -> assert {:ok, :ok} = result end)
+    end
+
     test "more concurrent streams to files than dirty IO schedulers" do
       {:ok, im} = Image.new_from_file(img_path("puppies.jpg"))
       # file writes need dirty IO schedulers, so waiting saves must not hold them

@@ -28,6 +28,9 @@ typedef struct {
   VixNif nif;
   int argc;
   ERL_NIF_TERM argv[MAX_ARGC];
+
+  GThread *thread;
+  gint ref_count;
 } Job;
 
 static GMutex lock;
@@ -85,9 +88,20 @@ void vix_async_wait(GCond *cond, GMutex *mutex) {
   g_mutex_lock(mutex);
 }
 
-static void finish_job(ErlNifEnv *caller_env, Job *job, ERL_NIF_TERM result) {
-  enif_send(caller_env, &job->caller, job->env,
-            enif_make_tuple2(job->env, job->ref, result));
+static Job *job_ref(Job *job) {
+  g_atomic_int_inc(&job->ref_count);
+  return job;
+}
+
+// The worker can finish before vips_g_thread_new returns. The creator
+// holds a reference until it publishes job->thread, so the last owner
+// can safely queue the join before waking vix_async_stop.
+static void job_unref(Job *job) {
+  if (!g_atomic_int_dec_and_test(&job->ref_count))
+    return;
+
+  if (job->thread)
+    vix_cleanup_thread(job->thread);
   enif_free_env(job->env);
   g_free(job);
 
@@ -95,6 +109,12 @@ static void finish_job(ErlNifEnv *caller_env, Job *job, ERL_NIF_TERM result) {
   if (--jobs == 0)
     g_cond_broadcast(&no_jobs);
   g_mutex_unlock(&lock);
+}
+
+static void finish_job(ErlNifEnv *caller_env, Job *job, ERL_NIF_TERM result) {
+  enif_send(caller_env, &job->caller, job->env,
+            enif_make_tuple2(job->env, job->ref, result));
+  job_unref(job);
 }
 
 static gpointer run_job(gpointer data) {
@@ -106,30 +126,30 @@ static gpointer run_job(gpointer data) {
     result = enif_make_tuple2(job->env, ATOM_VIX_RAISE, reason);
 
   release_slot(NULL);
-
-  // a thread still running this code must be joined before the unload
-  vix_cleanup_thread(g_thread_ref(g_thread_self()));
   finish_job(NULL, job, result);
   return NULL;
 }
 
 static void start_job(ErlNifEnv *caller_env, Job *job) {
-  GThread *thread = vips_g_thread_new("vix", run_job, job);
+  job->thread = vips_g_thread_new("vix", run_job, job_ref(job));
 
-  if (thread) {
-    g_thread_unref(thread);
-    return;
+  if (!job->thread) {
+    // Finish on behalf of the worker that never started.
+    vips_error_clear();
+    finish_job(caller_env, job,
+               make_error(job->env, "Failed to start a thread"));
+    release_slot(caller_env);
   }
 
-  vips_error_clear();
-  finish_job(caller_env, job, make_error(job->env, "Failed to start a thread"));
-  release_slot(caller_env);
+  job_unref(job);
 }
 
 static Job *new_job(ErlNifEnv *env, VixNif nif, int argc,
                     const ERL_NIF_TERM argv[]) {
   Job *job = g_new(Job, 1);
 
+  job->ref_count = 1;
+  job->thread = NULL;
   job->env = enif_alloc_env();
   job->nif = nif;
   job->ref = enif_make_copy(job->env, argv[0]);
