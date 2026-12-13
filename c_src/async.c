@@ -24,7 +24,8 @@
 typedef struct {
   ErlNifEnv *env;
   ErlNifPid caller;
-  ERL_NIF_TERM ref;
+  ERL_NIF_TERM reply_ref;
+
   VixNif nif;
   int argc;
   ERL_NIF_TERM argv[MAX_ARGC];
@@ -45,6 +46,44 @@ static ERL_NIF_TERM ATOM_VIX_RAISE;
 
 /* `caller_env` is the NIF env on a scheduler thread, NULL on our threads */
 static void start_job(ErlNifEnv *caller_env, Job *job);
+
+static Job *new_job(ErlNifEnv *env, VixNif nif, int argc,
+                    const ERL_NIF_TERM argv[]) {
+  Job *job = g_new0(Job, 1);
+
+  job->ref_count = 1;
+  job->env = enif_alloc_env();
+  job->nif = nif;
+  job->reply_ref = enif_make_copy(job->env, argv[0]);
+  job->argc = argc - 1;
+  for (int i = 0; i < job->argc; i++)
+    job->argv[i] = enif_make_copy(job->env, argv[i + 1]);
+  enif_self(env, &job->caller);
+  return job;
+}
+
+static Job *job_ref(Job *job) {
+  g_atomic_int_inc(&job->ref_count);
+  return job;
+}
+
+// The worker can finish before vips_g_thread_new returns. The creator
+// holds a reference until it publishes job->thread, so the last owner
+// can safely queue the join before waking vix_async_stop.
+static void job_unref(Job *job) {
+  if (!g_atomic_int_dec_and_test(&job->ref_count))
+    return;
+
+  if (job->thread)
+    vix_cleanup_thread(job->thread);
+  enif_free_env(job->env);
+  g_free(job);
+
+  g_mutex_lock(&lock);
+  if (--jobs == 0)
+    g_cond_broadcast(&no_jobs);
+  g_mutex_unlock(&lock);
+}
 
 /* Call with the lock held. The caller must start any job returned. */
 static G_GNUC_WARN_UNUSED_RESULT Job *take_pending_job(void) {
@@ -78,47 +117,14 @@ static void acquire_slot(void) {
   g_mutex_unlock(&lock);
 }
 
-void vix_async_wait(GCond *cond, GMutex *mutex) {
-  start_job(NULL, release_slot());
-  g_cond_wait(cond, mutex);
-
-  // do not hold the caller's lock while waiting for a slot
-  g_mutex_unlock(mutex);
-  acquire_slot();
-  g_mutex_lock(mutex);
-}
-
-static Job *job_ref(Job *job) {
-  g_atomic_int_inc(&job->ref_count);
-  return job;
-}
-
-// The worker can finish before vips_g_thread_new returns. The creator
-// holds a reference until it publishes job->thread, so the last owner
-// can safely queue the join before waking vix_async_stop.
-static void job_unref(Job *job) {
-  if (!g_atomic_int_dec_and_test(&job->ref_count))
-    return;
-
-  if (job->thread)
-    vix_cleanup_thread(job->thread);
-  enif_free_env(job->env);
-  g_free(job);
-
-  g_mutex_lock(&lock);
-  if (--jobs == 0)
-    g_cond_broadcast(&no_jobs);
-  g_mutex_unlock(&lock);
-}
-
 static void finish_job(ErlNifEnv *caller_env, Job *job, ERL_NIF_TERM result) {
   enif_send(caller_env, &job->caller, job->env,
-            enif_make_tuple2(job->env, job->ref, result));
+            enif_make_tuple2(job->env, job->reply_ref, result));
   job_unref(job);
 }
 
 static gpointer run_job(gpointer data) {
-  Job *job = (Job *)data;
+  Job *job = data;
   ERL_NIF_TERM result, reason;
 
   result = job->nif(job->env, job->argc, job->argv);
@@ -149,20 +155,14 @@ static void start_job(ErlNifEnv *caller_env, Job *job) {
   }
 }
 
-static Job *new_job(ErlNifEnv *env, VixNif nif, int argc,
-                    const ERL_NIF_TERM argv[]) {
-  Job *job = g_new(Job, 1);
+void vix_async_wait(GCond *cond, GMutex *mutex) {
+  start_job(NULL, release_slot());
+  g_cond_wait(cond, mutex);
 
-  job->ref_count = 1;
-  job->thread = NULL;
-  job->env = enif_alloc_env();
-  job->nif = nif;
-  job->ref = enif_make_copy(job->env, argv[0]);
-  job->argc = argc - 1;
-  for (int i = 0; i < job->argc; i++)
-    job->argv[i] = enif_make_copy(job->env, argv[i + 1]);
-  enif_self(env, &job->caller);
-  return job;
+  // do not hold the caller's lock while waiting for a slot
+  g_mutex_unlock(mutex);
+  acquire_slot();
+  g_mutex_lock(mutex);
 }
 
 ERL_NIF_TERM vix_async(ErlNifEnv *env, VixNif nif, int argc,
