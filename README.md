@@ -137,7 +137,7 @@ That's it! Vix includes pre-built binaries for MacOS & Linux.
 
 ## Advanced Setup
 
-Want to use your system's libvips? Set before compilation:
+Using your system's libvips requires GLib 2.58 or later. Set this before compilation:
 
 ```bash
 export VIX_COMPILATION_MODE=PLATFORM_PROVIDED_LIBVIPS

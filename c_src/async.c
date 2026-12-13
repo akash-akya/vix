@@ -5,20 +5,15 @@
 #include "utils.h"
 
 /*
- * A streaming save waits while its reader is slow. On a dirty scheduler that
- * wait can deadlock, since the reader may need a dirty scheduler too (file
- * writes do). So the save runs on a thread, and the caller waits for a
- * message.
+ * Streaming saves need dedicated threads: if all dirty IO schedulers wait
+ * for readers, a reader that needs one to write a file can deadlock.
  *
- * Each job gets its own thread and needs a slot to run. New jobs queue in
- * `pending` until a slot is free. A job gives up its slot while it waits on
- * its reader, so slow readers never keep other jobs from running, and gets a
- * slot back before any pending job.
+ * Slots limit active work, not threads. A slow reader must not tie up a slot.
  */
 
 #define MAX_ARGC 3
 
-// the default number of dirty IO schedulers, which saves ran on before
+// Match the default number of BEAM dirty IO schedulers.
 #define MAX_RUNNING_JOBS 10
 
 typedef struct {
@@ -31,7 +26,6 @@ typedef struct {
   ERL_NIF_TERM argv[MAX_ARGC];
 
   GThread *thread;
-  gint ref_count;
 } Job;
 
 static GMutex lock;
@@ -39,19 +33,18 @@ static GCond slot_free;
 static GCond no_jobs;
 static GQueue pending = G_QUEUE_INIT;
 static int slots = MAX_RUNNING_JOBS;
-static int resuming; // jobs that want their slot back
-static int jobs;     // pending or running
+static int resuming; // workers waiting to reacquire a slot
+static int jobs;     // live jobs, including pending ones
 
 static ERL_NIF_TERM ATOM_VIX_RAISE;
 
-/* `caller_env` is the NIF env on a scheduler thread, NULL on our threads */
+// enif_send requires a NULL caller_env outside scheduler threads.
 static void start_job(ErlNifEnv *caller_env, Job *job);
 
 static Job *new_job(ErlNifEnv *env, VixNif nif, int argc,
                     const ERL_NIF_TERM argv[]) {
-  Job *job = g_new0(Job, 1);
+  Job *job = g_atomic_rc_box_new0(Job);
 
-  job->ref_count = 1;
   job->env = enif_alloc_env();
   job->nif = nif;
   job->reply_ref = enif_make_copy(job->env, argv[0]);
@@ -63,21 +56,17 @@ static Job *new_job(ErlNifEnv *env, VixNif nif, int argc,
 }
 
 static Job *job_ref(Job *job) {
-  g_atomic_int_inc(&job->ref_count);
-  return job;
+  return g_atomic_rc_box_acquire(job);
 }
 
-// The worker can finish before vips_g_thread_new returns. The creator
-// holds a reference until it publishes job->thread, so the last owner
-// can safely queue the join before waking vix_async_stop.
-static void job_unref(Job *job) {
-  if (!g_atomic_int_dec_and_test(&job->ref_count))
-    return;
+// A worker can finish before vips_g_thread_new returns. The creator's
+// reference prevents a premature join until job->thread is ready.
+static void job_clear(gpointer data) {
+  Job *job = data;
 
   if (job->thread)
     vix_cleanup_thread(job->thread);
   enif_free_env(job->env);
-  g_free(job);
 
   g_mutex_lock(&lock);
   if (--jobs == 0)
@@ -85,7 +74,11 @@ static void job_unref(Job *job) {
   g_mutex_unlock(&lock);
 }
 
-/* Call with the lock held. The caller must start any job returned. */
+static void job_unref(Job *job) {
+  g_atomic_rc_box_release_full(job, job_clear);
+}
+
+// Requires lock. Reserve slots for resuming workers so new jobs can't starve them.
 static G_GNUC_WARN_UNUSED_RESULT Job *take_pending_job(void) {
   if (slots > resuming && !g_queue_is_empty(&pending)) {
     slots--;
@@ -94,7 +87,7 @@ static G_GNUC_WARN_UNUSED_RESULT Job *take_pending_job(void) {
   return NULL;
 }
 
-// A returned job already owns a slot and must be started.
+// Dropping the returned job would leak its reserved slot.
 static G_GNUC_WARN_UNUSED_RESULT Job *release_slot(void) {
   Job *job;
 
@@ -136,15 +129,15 @@ static gpointer run_job(gpointer data) {
   return NULL;
 }
 
-// Start the selected job, if any. On failure, try the next without recursing.
+// Repeated thread creation failures must not grow the call stack.
 static void start_job(ErlNifEnv *caller_env, Job *job) {
   while (job) {
     Job *next = NULL;
     job->thread = vips_g_thread_new("vix", run_job, job_ref(job));
 
     if (!job->thread) {
-      // Finish on behalf of the worker that never started.
       vips_error_clear();
+      // No worker will release its reference, so finish on its behalf.
       finish_job(caller_env, job,
                  make_error(job->env, "Failed to start a thread"));
       next = release_slot();
@@ -159,7 +152,7 @@ void vix_async_wait(GCond *cond, GMutex *mutex) {
   start_job(NULL, release_slot());
   g_cond_wait(cond, mutex);
 
-  // do not hold the caller's lock while waiting for a slot
+  // Let the reader proceed while we wait for a slot.
   g_mutex_unlock(mutex);
   acquire_slot();
   g_mutex_lock(mutex);
@@ -185,7 +178,7 @@ ERL_NIF_TERM vix_async(ErlNifEnv *env, VixNif nif, int argc,
   return ATOM_OK;
 }
 
-/* Call before vix_cleanup_stop(), which joins the threads */
+// Keep cleanup running until every worker's join has been queued.
 void vix_async_stop(void) {
   g_mutex_lock(&lock);
   while (jobs > 0)

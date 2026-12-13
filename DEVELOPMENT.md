@@ -14,7 +14,8 @@ Vix supports three `VIX_COMPILATION_MODE` values:
   sharp-libvips tarball. Use this for changes to native code, precompiled
   libvips, link flags, or packaged runtime files.
 - `PLATFORM_PROVIDED_LIBVIPS` uses `pkg-config vips` and links against the host
-  libvips. Set `VIX_LIBVIPS_PREFIX` to test a specific local libvips install.
+  libvips. It requires GLib 2.58 or later for atomic reference-counted boxes.
+  Set `VIX_LIBVIPS_PREFIX` to test a specific local libvips install.
 
 Useful commands:
 
