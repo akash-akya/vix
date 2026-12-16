@@ -5,9 +5,6 @@ defmodule Vix.NifTest do
 
   import Vix.Support.Images
 
-  @precompiled_nif_mode (System.get_env("VIX_COMPILATION_MODE") ||
-                           "PRECOMPILED_NIF_AND_LIBVIPS") == "PRECOMPILED_NIF_AND_LIBVIPS"
-
   test "nif_image_new_from_file" do
     path = img_path("puppies.jpg")
     {:ok, im} = Nif.nif_image_new_from_file(path)
@@ -24,10 +21,7 @@ defmodule Vix.NifTest do
     assert IO.iodata_length(binary) == width * height * bands
   end
 
-  if @precompiled_nif_mode do
-    @tag skip: "requires NIF compiled from current source"
-  end
-
+  @tag :requires_current_nif
   test "save stops when the reader exits" do
     parent = self()
 

@@ -24,15 +24,11 @@ else
 	@mix clean
 endif
 
-clean_precompiled_libvips:
-	@$(MAKE) -C c_src clean_precompiled_libvips
-
-deep_clean:
-ifdef ERTS_INCLUDE_DIR
+clean_precompiled_libvips deep_clean:
+ifdef MIX_APP_PATH
 	@$(MAKE) -C c_src clean_precompiled_libvips
 else
-	@mix clean
-	@$(MAKE) -C c_src clean_precompiled_libvips
+	@mix deep_clean
 endif
 
 # Development targets
