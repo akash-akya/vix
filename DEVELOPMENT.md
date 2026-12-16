@@ -4,27 +4,33 @@ Repo-specific notes for native builds, precompiled libvips, CI, and releases.
 
 ## Compilation Modes
 
-Vix supports three `VIX_COMPILATION_MODE` values:
+Set `VIX_COMPILATION_MODE` to override the default for the current build.
 
-- `PRECOMPILED_NIF_AND_LIBVIPS` is the default. It downloads a precompiled Vix
-  NIF from the Vix GitHub release when one is available. Do not use this as the
-  only check for native C changes, because it can reuse the released NIF instead
-  of compiling local C sources.
-- `PRECOMPILED_LIBVIPS` compiles the local NIF and links it against the
-  sharp-libvips tarball. Use this for changes to native code, precompiled
-  libvips, link flags, or packaged runtime files.
-- `PLATFORM_PROVIDED_LIBVIPS` uses `pkg-config vips` and links against the host
-  libvips. It requires GLib 2.58 or later for atomic reference-counted boxes.
-  Set `VIX_LIBVIPS_PREFIX` to test a specific local libvips install.
+- `PRECOMPILED_LIBVIPS` is the default in `dev` and `test`. It compiles Vix
+  from the current C sources against the downloaded libvips SDK.
+- `PRECOMPILED_NIF_AND_LIBVIPS` is the default in other environments. Mix
+  normally builds dependencies in `prod`, so applications using Vix still
+  get the precompiled NIF and libvips together.
+- `PLATFORM_PROVIDED_LIBVIPS` links against an existing libvips installation.
+  It requires GLib 2.58 or later for atomic reference-counted boxes. On Unix,
+  Vix uses `pkg-config vips`. Set `VIX_LIBVIPS_PREFIX` to select a specific
+  installation.
 
-Useful commands:
+For Windows x64 source builds, install the Visual Studio C++ Build Tools and
+Windows SDK. Run Mix from an x64 Developer PowerShell with `cl` and `nmake`
+on PATH. In `PLATFORM_PROVIDED_LIBVIPS` mode, set `VIX_LIBVIPS_PREFIX` to a
+sharp-libvips SDK containing `lib/libvips.lib` and `lib/libvips-42.dll`. The
+DLL must also export GLib and GObject symbols.
+
+Mix keeps native build files in each environment's `lib/vix/vix_build` and
+runtime files in `lib/vix/priv`. If an old checkout has a top-level `priv`
+directory, move it aside and run `mix clean` once. Otherwise Mix may link
+multiple environments to the same native library.
 
 ```bash
-rm -rf _build/*/lib/vix cache/ priv/*
-
-ELIXIR_MAKE_CACHE_DIR="$(pwd)/cache" \
-VIX_COMPILATION_MODE=PRECOMPILED_LIBVIPS \
+mix compile
 mix test
+mix clean --only test
 
 VIX_COMPILATION_MODE=PLATFORM_PROVIDED_LIBVIPS mix test
 
@@ -36,7 +42,7 @@ make debug
 make V=1 all
 ```
 
-Generated paths such as `_build/`, `deps/`, `priv/`, `cache/`, `.libvips/`,
+Generated paths such as `_build/`, `deps/`, `cache/`, `.libvips/`,
 `toolchains/`, and `checksum.exs` should not be committed.
 
 ## Precompiled libvips
@@ -63,6 +69,7 @@ Current target mapping:
 | `armv7l-linux-gnueabihf` | `sharp-libvips-linux-armv6.tar.gz` |
 | `x86_64-apple-darwin` | `sharp-libvips-darwin-x64.tar.gz` |
 | `aarch64-apple-darwin` | `sharp-libvips-darwin-arm64v8.tar.gz` |
+| `x86_64-windows-msvc` | `sharp-libvips-win32-x64.tar.gz` |
 
 For precompiled POSIX builds, Vix links directly to `libvips-cpp`:
 
@@ -128,9 +135,10 @@ which only needs musl 1.2.4+.
 
 - Linux `PLATFORM_PROVIDED_LIBVIPS` against the latest upstream libvips release.
 - Linux `PRECOMPILED_LIBVIPS`.
-- Linux default precompiled NIF mode with `mix elixir_make.checksum --only-local`.
+- Linux precompiled NIF mode with `mix elixir_make.checksum --only-local`.
 - ARM precompiled smoke test through Docker/QEMU.
-- macOS default precompiled and `PRECOMPILED_LIBVIPS` through Nix.
+- macOS precompiled NIF and `PRECOMPILED_LIBVIPS` through Nix.
+- Windows x64 in all three compilation modes.
 - compile with warnings as errors, unused dependency checks, formatter, Credo,
   and Dialyzer.
 
@@ -163,7 +171,7 @@ which only needs musl 1.2.4+.
 
    ```bash
    unset VIX_COMPILATION_MODE
-   rm -rf cache/ priv/* _build/*/lib/vix
+   rm -rf cache/ _build/*/lib/vix
 
    ELIXIR_MAKE_CACHE_DIR="$(pwd)/cache" \
    MIX_ENV=prod \
@@ -180,8 +188,9 @@ which only needs musl 1.2.4+.
 
    ```bash
    unset VIX_COMPILATION_MODE
-   rm -rf cache/ priv/* _build/*/lib/vix
+   rm -rf cache/ _build/*/lib/vix
 
+   VIX_COMPILATION_MODE=PRECOMPILED_NIF_AND_LIBVIPS \
    ELIXIR_MAKE_CACHE_DIR="$(pwd)/cache" mix test
    mix hex.publish
    ```
@@ -192,7 +201,7 @@ which only needs musl 1.2.4+.
 6. Optional cleanup:
 
    ```bash
-   rm -rf cache/ priv/* checksum.exs _build/*/lib/vix doc/ vix-*.tar
+   rm -rf cache/ checksum.exs _build/*/lib/vix doc/ vix-*.tar
    ```
 
    This is only housekeeping. `checksum.exs` can remain locally after publish.
@@ -251,15 +260,16 @@ Use this when Vix should consume a new sharp-libvips release.
 
 4. Update Vix.
 
-   - Change `@release_tag` in `build_scripts/precompiler.exs`.
-   - If the package layout changed, update `c_src/Makefile`,
+   - Update `@release_tag` and the `@sha256` map in `build_scripts/precompiler.exs`
+     together. Check every mapped archive against its release digest.
+   - If the package layout changed, update `c_src/Makefile`, `Makefile.win`,
      `make_precompiler_priv_paths` in `mix.exs`, and the target mapping in
      `build_scripts/precompiler.exs`.
 
 5. Test locally.
 
    ```bash
-   rm -rf _build/*/lib/vix cache/ priv/*
+   rm -rf _build/*/lib/vix cache/
 
    ELIXIR_MAKE_CACHE_DIR="$(pwd)/cache" \
    VIX_COMPILATION_MODE=PRECOMPILED_LIBVIPS \
@@ -294,7 +304,7 @@ make deep_clean
 make debug
 make V=1 all
 
-find priv/precompiled_libvips/lib -maxdepth 1 -name 'libvips-cpp*' -print
+find _build/dev/lib/vix/priv/precompiled_libvips/lib -maxdepth 1 -name 'libvips-cpp*' -print
 pkg-config --modversion vips
 pkg-config --cflags --libs vips
 ```
@@ -304,7 +314,7 @@ pkg-config --cflags --libs vips
 Regenerate checksums against the intended GitHub release artifacts:
 
 ```bash
-rm -rf cache/ priv/* _build/*/lib/vix
+rm -rf cache/ _build/*/lib/vix
 
 ELIXIR_MAKE_CACHE_DIR="$(pwd)/cache" \
 MIX_ENV=prod \

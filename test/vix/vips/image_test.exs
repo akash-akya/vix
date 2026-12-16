@@ -67,6 +67,15 @@ defmodule Vix.Vips.ImageTest do
   end
 
   describe "write_to_file" do
+    test "round trips a path with spaces and Unicode characters" do
+      path = Path.join(Briefly.create!(directory: true), "café 画像.png")
+      {:ok, image} = Image.new_from_file(img_path("puppies.jpg"))
+
+      assert :ok = Image.write_to_file(image, path)
+      assert {:ok, loaded} = Image.new_from_file(path)
+      assert_images_equal(image, loaded)
+    end
+
     test "write_to_file" do
       path = img_path("puppies.jpg")
 
@@ -380,6 +389,18 @@ defmodule Vix.Vips.ImageTest do
 
       stat = File.stat!(out_path)
       assert stat.size > 0 and stat.type == :regular
+    end
+
+    test "a multi-chunk stream can be read in full after repeated early halts" do
+      {:ok, image} = Image.new_from_file(img_path("puppies.jpg"))
+      stream = Image.write_to_stream(image, ".png", compression: 0)
+
+      for _ <- 1..5, do: assert([_chunk] = Enum.take(stream, 1))
+
+      chunks = Enum.to_list(stream)
+      assert length(chunks) > 1
+      assert {:ok, decoded} = Image.new_from_buffer(IO.iodata_to_binary(chunks))
+      assert_images_equal(image, decoded)
     end
 
     test "concurrent saves of small images complete without losing a stream" do

@@ -102,12 +102,17 @@ jobs:
         run: mix deps.get
       - run: mix test --trace
 
+  windows:
+    needs: linux-precompiled-libvips
+    if: needs.linux-precompiled-libvips.outputs.docs_only != 'true'
+    uses: ./.github/workflows/windows.yaml
+
   linux-precompiled-libvips:
+    outputs:
+      docs_only: ${{ steps.changes.outputs.docs_only }}
     runs-on: ubuntu-24.04
     name: Test Pre-compiled libvips - Elixir ${{matrix.elixir}} / OTP ${{matrix.otp}}
     timeout-minutes: 30
-    env:
-      VIX_COMPILATION_MODE: PRECOMPILED_LIBVIPS
     strategy:
       matrix:
         include:
@@ -121,6 +126,16 @@ jobs:
 
       - name: Checkout code
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - name: Skip Windows for documentation-only pull requests
+        id: changes
+        if: github.event_name == 'pull_request'
+        run: |
+          # The first parent of GitHub's PR merge commit is the base branch.
+          if git diff --quiet HEAD^1 HEAD -- . ':(exclude)*.md' ':(exclude)livebooks/**'; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Cache Dependencies
         id: mix-cache
@@ -135,9 +150,15 @@ jobs:
         if: steps.mix-cache.outputs.cache-hit != 'true'
         run: mix deps.get
 
-      - run: mix test --trace
+      - name: Test the default build from local sources
+        run: |
+          mix test --trace
+          test -f _build/test/lib/vix/vix_build/obj/vix.o
+          test ! -L _build/test/lib/vix/priv
 
   linux-precompiled:
+    env:
+      VIX_COMPILATION_MODE: PRECOMPILED_NIF_AND_LIBVIPS
     runs-on: ubuntu-24.04
     name: Test Pre-compiled - Elixir ${{matrix.elixir}} / OTP ${{matrix.otp}}
     timeout-minutes: 30
@@ -171,10 +192,10 @@ jobs:
       - name: Remove Artifacts & Generate checksum.exs
         run: |
           export ELIXIR_MAKE_CACHE_DIR="$(pwd)/cache"
-          rm -rf priv/* _build/*/lib/vix "${ELIXIR_MAKE_CACHE_DIR}"
+          rm -rf _build/*/lib/vix "${ELIXIR_MAKE_CACHE_DIR}"
           mix elixir_make.checksum --only-local
 
-      - run: mix test --trace
+      - run: MAKE=no-source-build-allowed mix test --trace --exclude requires_current_nif
 
   linux-precompiled-arm:
     runs-on: ubuntu-24.04
@@ -212,12 +233,14 @@ jobs:
               elixir --version
               mix deps.get
               export ELIXIR_MAKE_CACHE_DIR="$(pwd)/cache"
-              rm -rf priv/* _build/*/lib/vix "${ELIXIR_MAKE_CACHE_DIR}"
+              rm -rf _build/*/lib/vix "${ELIXIR_MAKE_CACHE_DIR}"
               mix elixir_make.checksum --only-local
-              mix test --trace
+              MAKE=no-source-build-allowed VIX_COMPILATION_MODE=PRECOMPILED_NIF_AND_LIBVIPS mix test --trace --exclude requires_current_nif
             "
 
   macos-precompiled:
+    env:
+      VIX_COMPILATION_MODE: PRECOMPILED_NIF_AND_LIBVIPS
     runs-on: macos-15
     name: Test macOS
     timeout-minutes: 45
@@ -230,7 +253,8 @@ jobs:
       - uses: DeterminateSystems/nix-installer-action@v22
       - uses: DeterminateSystems/flake-checker-action@v12
       - run: nix develop --command mix deps.get
-      - run: nix develop --command mix test --trace
+      - run: nix develop --command mix elixir_make.checksum --only-local
+      - run: nix develop --command env MAKE=no-source-build-allowed mix test --trace --exclude requires_current_nif
 
   macos-precompiled-libvips:
     runs-on: macos-15
@@ -274,17 +298,16 @@ jobs:
           path: |
             deps
             _build
-            priv/plts
           key: ${{ runner.os }}-lint-${{ matrix.otp }}-${{ matrix.elixir }}-${{ hashFiles('mix.lock') }}
 
       - name: Install Dependencies
         if: steps.mix-cache.outputs.cache-hit != 'true'
         run: |
-          mkdir -p priv/plts
+          mkdir -p _build/plts
           mix deps.get
           mix dialyzer --plt
 
-      - run: mix clean && mix deep_clean
+      - run: mix clean
       - run: mix compile --force --warnings-as-errors
       - run: mix deps.unlock --check-unused
       - run: mix format --check-formatted

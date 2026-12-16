@@ -1,4 +1,5 @@
 #include <glib-object.h>
+#include <string.h>
 
 #include "../utils.h"
 
@@ -107,12 +108,11 @@ static VixResult set_string(ErlNifEnv *env, ERL_NIF_TERM term, GValue *gvalue) {
   ErlNifBinary bin;
   VixResult res;
 
-  if (!enif_inspect_iolist_as_binary(env, term, &bin)) {
-    SET_ERROR_RESULT(env, "failed to get string from erl term", res);
+  if (!inspect_string(env, term, &bin)) {
+    SET_ERROR_RESULT(env, "invalid NUL-terminated string", res);
     return res;
   }
 
-  // we ensure that data is appended with NULL while passing string from elixir
   g_value_set_string(gvalue, (const gchar *)bin.data);
   SET_VIX_RESULT(res, ATOM_OK);
   return res;
@@ -294,30 +294,24 @@ static VixResult get_uint(ErlNifEnv *env, GValue *gvalue) {
   unsigned int uint_value;
 
   uint_value = g_value_get_uint(gvalue);
-  return vix_result(enif_make_int(env, uint_value));
+  return vix_result(enif_make_uint(env, uint_value));
 }
 
 static VixResult get_int64(ErlNifEnv *env, GValue *gvalue) {
   ErlNifSInt64 int64_value;
 
   int64_value = g_value_get_int64(gvalue);
-  return vix_result(enif_make_int(env, int64_value));
+  return vix_result(enif_make_int64(env, int64_value));
 }
 
 static VixResult get_string_as_binary(ErlNifEnv *env, GValue *gvalue) {
   const gchar *str;
-  ERL_NIF_TERM bin;
-  ssize_t length;
-  unsigned char *temp;
   VixResult res;
 
   str = g_value_get_string(gvalue);
 
   if (str != NULL) {
-    length = strlen(str);
-    temp = enif_make_new_binary(env, length, &bin);
-    memcpy(temp, str, length);
-    SET_VIX_RESULT(res, bin);
+    SET_VIX_RESULT(res, make_binary(env, str));
   } else {
     res.is_success = false;
     res.result = ATOM_NULL_VALUE;
@@ -330,7 +324,7 @@ static VixResult get_uint64(ErlNifEnv *env, GValue *gvalue) {
   ErlNifUInt64 uint64_value;
 
   uint64_value = g_value_get_uint64(gvalue);
-  return vix_result(enif_make_int(env, uint64_value));
+  return vix_result(enif_make_uint64(env, uint64_value));
 }
 
 static VixResult get_double(ErlNifEnv *env, GValue *gvalue) {

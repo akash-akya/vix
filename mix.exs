@@ -10,6 +10,8 @@ defmodule Vix.MixProject do
   ]
 
   def project do
+    mode = compilation_mode()
+
     [
       app: :vix,
       version: @version,
@@ -18,28 +20,31 @@ defmodule Vix.MixProject do
       elixirc_paths: elixirc_paths(Mix.env()),
       compilers: [:elixir_make] ++ Mix.compilers(),
       make_targets: ["all"],
-      make_clean: ["clean"],
+      make_executable: if(match?({:win32, _}, :os.type()), do: "nmake", else: :default),
+      make_env: %{"VIX_COMPILATION_MODE" => mode},
       deps: deps(),
       aliases: aliases(),
       dialyzer: [
-        plt_local_path: "priv/plts",
-        plt_core_path: "priv/plts"
+        plt_local_path: "_build/plts",
+        plt_core_path: "_build/plts"
       ],
 
       # elixir_make config
-      make_precompiler: make_precompiler(),
+      make_precompiler: make_precompiler(mode),
       make_precompiler_url: "#{@scm_url}/releases/download/v#{@version}/@{artefact_filename}",
       make_precompiler_priv_paths: [
         "vix.*",
+        "LICENSE",
+        "libvips-42.dll",
         "precompiled_libvips/lib/libvips-cpp.*.dylib",
         "precompiled_libvips/lib/libvips-cpp.so.*",
-        "precompiled_libvips/lib/*.dll",
-        "precompiled_libvips/lib/*.lib"
+        "precompiled_libvips/THIRD-PARTY-NOTICES.md",
+        "precompiled_libvips/versions.json"
       ],
       make_precompiler_nif_versions: [
         versions: ["2.16", "2.17"]
       ],
-      make_force_build: make_force_build(),
+      make_force_build: mode == "PRECOMPILED_LIBVIPS",
       cc_precompiler: [
         cleanup: "clean_precompiled_libvips",
         allow_missing_compiler: true,
@@ -66,7 +71,7 @@ defmodule Vix.MixProject do
               "<%= cxx %> -arch arm64"
             }
           },
-          {:win32, :nt} => %{}
+          {:win32, :nt} => %{"x86_64-windows-msvc" => {"cl", "cl"}}
         }
       ],
 
@@ -136,7 +141,7 @@ defmodule Vix.MixProject do
       # Keep the Hex package limited to runtime build inputs.
       # Repository-only helpers such as scripts/ are intentionally excluded.
       files:
-        ~w(lib build_scripts checksum.exs mix.exs README.md CHANGELOG.md DEVELOPMENT.md LICENSE Makefile c_src/Makefile c_src/*.{h,c} c_src/g_object/*.{h,c}),
+        ~w(lib build_scripts checksum.exs mix.exs README.md CHANGELOG.md DEVELOPMENT.md LICENSE Makefile Makefile.win c_src/Makefile c_src/*.{h,c} c_src/g_object/*.{h,c}),
       links: %{
         GitHub: @scm_url,
         libvips: "https://libvips.github.io/libvips"
@@ -172,7 +177,7 @@ defmodule Vix.MixProject do
 
   defp aliases do
     [
-      deep_clean: "cmd make clean_precompiled_libvips",
+      deep_clean: "clean --only #{Mix.env()}",
       precompile: [
         "deep_clean",
         "elixir_make.precompile"
@@ -180,20 +185,17 @@ defmodule Vix.MixProject do
     ]
   end
 
-  defp make_precompiler do
-    if compilation_mode() == "PLATFORM_PROVIDED_LIBVIPS" do
-      nil
-    else
-      {:nif, CCPrecompiler}
-    end
-  end
-
-  defp make_force_build, do: compilation_mode() == "PRECOMPILED_LIBVIPS"
+  defp make_precompiler("PLATFORM_PROVIDED_LIBVIPS"), do: nil
+  defp make_precompiler(_mode), do: {:nif, CCPrecompiler}
 
   defp compilation_mode do
-    mode =
-      (System.get_env("VIX_COMPILATION_MODE") || "PRECOMPILED_NIF_AND_LIBVIPS")
-      |> String.upcase()
+    # Compile local C changes in dev and test. Mix builds dependencies in :prod by default.
+    default =
+      if Mix.env() in [:dev, :test],
+        do: "PRECOMPILED_LIBVIPS",
+        else: "PRECOMPILED_NIF_AND_LIBVIPS"
+
+    mode = System.get_env("VIX_COMPILATION_MODE", default) |> String.upcase()
 
     if mode in @valid_compilation_modes do
       mode

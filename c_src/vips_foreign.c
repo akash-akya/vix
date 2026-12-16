@@ -209,9 +209,6 @@ ERL_NIF_TERM nif_foreign_get_suffixes(ErlNifEnv *env, int argc,
   ERL_NIF_TERM ret;
   gchar **suffixes;
   ERL_NIF_TERM list;
-  ERL_NIF_TERM bin;
-  ssize_t length;
-  unsigned char *temp;
 
   start = enif_monotonic_time(ERL_NIF_USEC);
 
@@ -226,10 +223,7 @@ ERL_NIF_TERM nif_foreign_get_suffixes(ErlNifEnv *env, int argc,
 
   list = enif_make_list(env, 0);
   for (int i = 0; suffixes[i] != NULL; i++) {
-    length = strlen(suffixes[i]);
-    temp = enif_make_new_binary(env, length, &bin);
-    memcpy(temp, suffixes[i], length);
-
+    ERL_NIF_TERM bin = make_binary(env, suffixes[i]);
     list = enif_make_list_cell(env, bin, list);
   }
   g_strfreev(suffixes);
@@ -317,9 +311,6 @@ ERL_NIF_TERM nif_foreign_get_loader_suffixes(ErlNifEnv *env, int argc,
   ERL_NIF_TERM ret;
   gchar **loader_suffixes;
   ERL_NIF_TERM list;
-  ERL_NIF_TERM bin;
-  ssize_t length;
-  unsigned char *temp;
 
   start = enif_monotonic_time(ERL_NIF_USEC);
 
@@ -334,10 +325,7 @@ ERL_NIF_TERM nif_foreign_get_loader_suffixes(ErlNifEnv *env, int argc,
 
   list = enif_make_list(env, 0);
   for (int i = 0; loader_suffixes[i] != NULL; i++) {
-    length = strlen(loader_suffixes[i]);
-    temp = enif_make_new_binary(env, length, &bin);
-    memcpy(temp, loader_suffixes[i], length);
-
+    ERL_NIF_TERM bin = make_binary(env, loader_suffixes[i]);
     list = enif_make_list_cell(env, bin, list);
   }
   g_strfreev(loader_suffixes);

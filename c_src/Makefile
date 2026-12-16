@@ -2,7 +2,9 @@
 SHELL = /bin/sh
 
 # Build configuration
-MIX_APP_PATH ?= ..
+MIX_ENV ?= dev
+MIX_APP_PATH ?= ../_build/$(MIX_ENV)/lib/vix
+BUILD = $(MIX_APP_PATH)/vix_build
 PROJECT_ROOT := $(abspath $(CURDIR)/..)
 PREFIX = $(MIX_APP_PATH)/priv
 VIX = $(PREFIX)/vix.so
@@ -70,15 +72,8 @@ ifeq ($(VIX_COMPILATION_MODE), PLATFORM_PROVIDED_LIBVIPS)
 	endif
 else
 	PKG_CONFIG_CHECK =
-	PRECOMPILED_LIBVIPS_PATH = $(PREFIX)/precompiled_libvips
-
-	ifeq ($(VIX_COMPILATION_MODE), PRECOMPILED_LIBVIPS)
-		# force fetching libvips if previously configured to use PRECOMPILED_NIF_AND_LIBVIPS
-		# since the precompiled vix does not bundle `include`
-		PRECOMPILED_LIBVIPS_PREREQUISITE = $(PRECOMPILED_LIBVIPS_PATH)/include
-	else
-		PRECOMPILED_LIBVIPS_PREREQUISITE = $(PRECOMPILED_LIBVIPS_PATH)
-	endif
+	PRECOMPILED_LIBVIPS_PATH = $(BUILD)/precompiled_libvips
+	SDK_STAMP = $(PRECOMPILED_LIBVIPS_PATH)/.installed-$(or $(CC_PRECOMPILER_CURRENT_TARGET),native)
 
 	CFLAGS += -pthread
 	CFLAGS += -I "$(PRECOMPILED_LIBVIPS_PATH)/include"
@@ -88,11 +83,12 @@ else
 
 	ifeq ($(UNAME_SYS), Darwin)
 		LDFLAGS += -Wl,-rpath,@loader_path/precompiled_libvips/lib
-		LDLIBS  += $(PRECOMPILED_LIBVIPS_PATH)/lib/libvips-cpp.*.dylib
+		RUNTIME_LIB = $(PRECOMPILED_LIBVIPS_PATH)/lib/libvips-cpp.*.dylib
 	else ifeq ($(UNAME_SYS), Linux)
 		LDFLAGS += -Wl,-s -Wl,--disable-new-dtags -Wl,-rpath='$$ORIGIN/precompiled_libvips/lib'
-		LDLIBS  += $(PRECOMPILED_LIBVIPS_PATH)/lib/libvips-cpp.so.*
+		RUNTIME_LIB = $(PRECOMPILED_LIBVIPS_PATH)/lib/libvips-cpp.so.*
 	endif
+	LDLIBS += $(RUNTIME_LIB)
 endif
 
 # Verbosity control
@@ -119,17 +115,14 @@ ifeq ($(SRC),)
 	$(error No C source files found)
 endif
 
-# Object files (placed in source directory to avoid env conflicts)
-OBJ := $(SRC:.c=.o)
-
-# Dependency files for better incremental builds
-DEP := $(SRC:.c=.d)
+OBJ := $(addprefix $(BUILD)/obj/,$(SRC:.c=.o))
+DEP := $(OBJ:.o=.d)
 
 # Build configuration stamps to force rebuilds when relevant env changes
-COMPILE_CONFIG = $(PREFIX)/compile.config
-LINK_CONFIG = $(PREFIX)/link.config
+COMPILE_CONFIG = $(BUILD)/compile.config
+LINK_CONFIG = $(BUILD)/link.config
 
-$(COMPILE_CONFIG): FORCE | $(PREFIX)
+$(COMPILE_CONFIG): FORCE | $(BUILD)
 	$(Q){ \
 		printf '%s\n' \
 			"CC=$(CC)" \
@@ -144,7 +137,7 @@ $(COMPILE_CONFIG): FORCE | $(PREFIX)
 		$(RM) "$@.tmp"; \
 	fi
 
-$(LINK_CONFIG): FORCE | $(PREFIX)
+$(LINK_CONFIG): FORCE | $(BUILD)
 	$(Q){ \
 		printf '%s\n' \
 			"CC=$(CC)" \
@@ -214,45 +207,40 @@ check-pkg-config:
 		fi; \
 	fi
 
-# Create output directory
-$(PREFIX):
+$(BUILD) $(PREFIX):
 	$(Q)$(MKDIR_P) "$@"
 
-$(OBJ): Makefile $(COMPILE_CONFIG) $(PRECOMPILED_LIBVIPS_PREREQUISITE)
-
-# Dependency generation
-%.d: %.c
-	$(Q)$(CC) $(CFLAGS) -MM -MT $(@:.d=.o) $< > $@
-
-# Include dependency files only for build goals. Regenerating them needs the
-# Erlang include paths, which are not available for direct clean/help targets.
-NO_DEP_GOALS := clean clean_precompiled_libvips help debug
-ifneq ($(filter-out $(NO_DEP_GOALS),$(or $(MAKECMDGOALS),all)),)
+# The compiler writes a dependency file beside each object.
 -include $(DEP)
+
+$(BUILD)/obj/%.o: %.c Makefile $(COMPILE_CONFIG) $(SDK_STAMP)
+	$(Q)$(MKDIR_P) "$(@D)"
+	$(c_verbose)$(CC) -c $(CFLAGS) -MMD -MP -o "$@" "$<"
+
+$(VIX): $(LINK_CONFIG) $(OBJ) ../LICENSE | $(PREFIX)
+	$(Q)cp ../LICENSE "$(PREFIX)/"
+	$(Q)$(RM) -r "$(PREFIX)/precompiled_libvips"
+ifdef SDK_STAMP
+	$(Q)$(MKDIR_P) "$(PREFIX)/precompiled_libvips/lib"
+	$(Q)cp "$(PRECOMPILED_LIBVIPS_PATH)/THIRD-PARTY-NOTICES.md" \
+		"$(PRECOMPILED_LIBVIPS_PATH)/versions.json" "$(PREFIX)/precompiled_libvips/"
+	$(Q)cp $(RUNTIME_LIB) "$(PREFIX)/precompiled_libvips/lib/"
+endif
+	$(link_verbose)$(CC) $(OBJ) -o "$@" $(LDFLAGS) $(LDLIBS)
+
+ifdef SDK_STAMP
+$(SDK_STAMP): ../build_scripts/precompiler.exs | $(BUILD)
+	$(SAY) "Setting up precompiled libvips..."
+	$(Q)elixir ../build_scripts/precompiler.exs "$(BUILD)"
+	$(Q)touch "$@"
 endif
 
-# Object file compilation with dependency tracking
-%.o: %.c
-	$(c_verbose)$(CC) -c $(CFLAGS) -MMD -MP -o $@ $<
-
-# Final linking
-$(VIX): $(PREFIX) $(LINK_CONFIG) $(OBJ)
-	$(link_verbose)$(CC) $(OBJ) -o $@ $(LDFLAGS) $(LDLIBS)
-
-# Precompiled libvips setup
-$(PRECOMPILED_LIBVIPS_PREREQUISITE):
-	$(SAY) "Setting up precompiled libvips..."
-	$(Q) elixir ../build_scripts/precompiler.exs "$(PREFIX)"
-
-# Clean targets
 clean:
-	$(SAY) "Cleaning build artifacts..."
-	$(Q)$(RM) $(VIX) $(OBJ) $(DEP) $(COMPILE_CONFIG) $(LINK_CONFIG)
+	$(Q)$(RM) "$(VIX)" "$(PREFIX)/LICENSE" "$(COMPILE_CONFIG)" "$(LINK_CONFIG)"
+	$(Q)$(RM) -r "$(BUILD)/obj" "$(PREFIX)/precompiled_libvips"
 
 clean_precompiled_libvips: clean
-	$(SAY) "Cleaning precompiled libvips..."
-	$(Q)$(RM) "$(PREFIX)"/libvips-*.tar.gz
-	$(Q)$(RM) -r "$(PREFIX)/precompiled_libvips"
+	$(Q)$(RM) -r "$(BUILD)"
 
 # Help target
 help:

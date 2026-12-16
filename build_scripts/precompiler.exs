@@ -1,34 +1,44 @@
 defmodule Vix.LibvipsPrecompiled do
   require Logger
 
-  def run(priv_dir) do
+  def run(build_dir) do
     {:ok, _} = Application.ensure_all_started(:inets)
     {:ok, _} = Application.ensure_all_started(:ssl)
 
-    fetch_libvips(priv_dir)
-  end
-
-  def fetch_libvips(priv_dir) do
-    {url, filename} = url(current_target())
-
-    {:ok, path} = download(url, Path.join(priv_dir, filename))
-    :ok = extract(path, priv_dir)
-
-    :ok
+    fetch_libvips(build_dir)
   end
 
   @release_tag "v8.18.8-rc1"
+  @sha256 %{
+    "darwin-arm64v8" => "6ab695d286f371e4a910bb5bc1ec749e750ba2df1a817564451f880cdd973caa",
+    "darwin-x64" => "73ab8f0388b791cb2717cc08240fe80e231c6d5596a7652566fe82c776a6c737",
+    "linux-arm64v8" => "6ab63eb7a29b98c43b2babe6b9e1bc8e34b62ba6bef889c9f82c9a0d9447844c",
+    "linux-armv6" => "36c873b6cbbe9546ccf170108d05b06419c52eee3fb653011d7ed258666a6fb9",
+    "linux-x64" => "59b7be048cddf220f530bf3637dd124c7a67f9bbedda1af5e59108712af7f13a",
+    "linuxmusl-arm64v8" => "9d90fb7d164dbda0e2eac52f61cc790a8694ba10bfef5441df6bb7dfad8b840b",
+    "linuxmusl-x64" => "e03fbfaf37c7c57bd5a4e90b90dbde8a0c8f1f2859f4b25bc920b2e692b741de",
+    "win32-x64" => "82f70229d76e43c4fc4a03503b4162d46a759937f296655cece61f7fe3510844"
+  }
 
-  @filename "sharp-libvips-<%= suffix %>.tar.gz"
-  @url "https://github.com/akash-akya/sharp-libvips/releases/download/<%= tag %>/<%= filename %>"
+  def fetch_libvips(build_dir) do
+    {:ok, suffix} = cast_target(current_target())
+    filename = "sharp-libvips-#{suffix}.tar.gz"
 
-  defp url(target) do
-    {:ok, suffix} = cast_target(target)
+    url =
+      "https://github.com/akash-akya/sharp-libvips/releases/download/#{@release_tag}/#{filename}"
 
-    filename = EEx.eval_string(@filename, suffix: suffix)
-    url = EEx.eval_string(@url, tag: @release_tag, filename: filename)
+    path = Path.join(build_dir, "libvips-#{@release_tag}-#{suffix}.tar.gz")
+    unless File.regular?(path), do: download(url, path)
 
-    {url, filename}
+    archive = File.read!(path)
+    digest = :crypto.hash(:sha256, archive) |> Base.encode16(case: :lower)
+
+    if digest != Map.fetch!(@sha256, suffix) do
+      File.rm!(path)
+      raise "SHA-256 mismatch for #{filename}"
+    end
+
+    extract(archive, build_dir)
   end
 
   defp cast_target(%{os: os, arch: arch, abi: abi}) do
@@ -56,20 +66,26 @@ defmodule Vix.LibvipsPrecompiled do
 
       {"aarch64", "apple", "darwin"} ->
         {:ok, "darwin-arm64v8"}
+
+      {"x86_64", "windows", "msvc"} ->
+        {:ok, "win32-x64"}
+
+      _ ->
+        raise "Unsupported libvips target: #{arch}-#{os}-#{abi}"
     end
   end
 
-  defp extract(path, priv_dir) do
-    Logger.debug("Extracting to #{path}")
-    destination = to_charlist(Path.join(priv_dir, "precompiled_libvips"))
-    _ = File.rmdir(destination)
-
-    :ok = :erl_tar.extract(to_charlist(path), [{:cwd, destination}, :compressed])
-
-    :ok
+  defp extract(archive, build_dir) do
+    destination = Path.join(build_dir, "precompiled_libvips")
+    staging = destination <> ".tmp"
+    File.rm_rf!(staging)
+    File.mkdir_p!(staging)
+    :ok = :erl_tar.extract({:binary, archive}, [{:cwd, to_charlist(staging)}, :compressed])
+    File.rm_rf!(destination)
+    File.rename!(staging, destination)
   end
 
-  def download(url, path) do
+  defp download(url, path) do
     hostname = String.to_charlist(URI.parse(url).host)
 
     Logger.debug("Fetching #{url}")
@@ -80,11 +96,10 @@ defmodule Vix.LibvipsPrecompiled do
            :get,
            {String.to_charlist(url), []},
            https_opts(hostname),
-           stream: String.to_charlist(path),
-           max_header_size: 32_768
+           stream: String.to_charlist(path)
          ) do
       {:ok, :saved_to_file} ->
-        {:ok, path}
+        :ok
 
       {:ok, {{_, status, reason}, _headers, _body}} ->
         _ = File.rm(path)
@@ -190,10 +205,10 @@ end
 
 # Main execution
 case System.argv() do
-  [priv_dir] ->
-    Vix.LibvipsPrecompiled.run(priv_dir)
+  [build_dir] ->
+    Vix.LibvipsPrecompiled.run(build_dir)
 
   _ ->
-    IO.puts("Usage: elixir precompiler.exs [priv_dir]")
+    IO.puts("Usage: elixir precompiler.exs [build_dir]")
     System.halt(1)
 end

@@ -1,0 +1,87 @@
+name: Windows x64
+on:
+  workflow_call:
+    inputs:
+      otp:
+        type: string
+        default: '28.x'
+      elixir:
+        type: string
+        default: '1.19.x'
+      nif:
+        type: string
+        default: '2.17'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      ELIXIR_MAKE_CACHE_DIR: ${{ github.workspace }}\cache
+    steps:
+      - uses: actions/checkout@v5
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ inputs.otp }}
+          elixir-version: ${{ inputs.elixir }}
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - run: mix deps.get
+      - name: Test source build with bundled SDK
+        env:
+          VIX_COMPILATION_MODE: PRECOMPILED_LIBVIPS
+        run: mix test --trace
+
+      - name: Test with an external SDK in a path containing spaces
+        if: inputs.otp == '28.x'
+        env:
+          MIX_BUILD_ROOT: _build_external
+          VIX_COMPILATION_MODE: PLATFORM_PROVIDED_LIBVIPS
+          VIX_LIBVIPS_PREFIX: ${{ runner.temp }}\Vix SDK
+        run: |
+          Move-Item _build/test/lib/vix/vix_build/precompiled_libvips $env:VIX_LIBVIPS_PREFIX
+          mix test
+
+      - name: Build release archive
+        env:
+          MIX_ENV: prod
+        run: |
+          $build = New-Item -ItemType Directory -Force _build/prod/lib/vix/vix_build
+          Copy-Item _build/test/lib/vix/vix_build/*.tar.gz $build.FullName
+          mix elixir_make.precompile
+
+      - name: Verify runtime files and ABI
+        run: |
+          $archives = @(Get-ChildItem cache -Filter '*.tar.gz')
+          if ($archives.Count -ne 1 -or $archives[0].Name -notlike 'vix-nif-${{ inputs.nif }}-x86_64-windows-msvc-*.tar.gz') {
+            throw "Unexpected Windows archive list: $archives"
+          }
+          $files = tar -tzf $archives[0].FullName
+          $expected = 'vix.dll', 'libvips-42.dll', 'LICENSE',
+                      'precompiled_libvips/THIRD-PARTY-NOTICES.md',
+                      'precompiled_libvips/versions.json'
+          if ($LASTEXITCODE -ne 0 -or (Compare-Object $expected $files)) {
+            throw "Unexpected archive contents: $files"
+          }
+
+      - name: Test installing the archive without a source build fallback
+        env:
+          MIX_BUILD_ROOT: _build_consumer
+          MAKE: no-source-build-allowed
+          VIX_COMPILATION_MODE: PRECOMPILED_NIF_AND_LIBVIPS
+        run: mix test
+
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: windows-${{ inputs.nif }}
+          path: |
+            cache/*.tar.gz
+            checksum.exs
+          if-no-files-found: error
+          compression-level: 0
