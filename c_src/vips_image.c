@@ -7,7 +7,7 @@
 #include "utils.h"
 #include "vips_image.h"
 
-const int MAX_HEADER_NAME_LENGTH = 100;
+enum { MAX_HEADER_NAME_LENGTH = 100 };
 
 static ERL_NIF_TERM vips_image_header_read_error(ErlNifEnv *env,
                                                  const char *name,
@@ -391,9 +391,6 @@ ERL_NIF_TERM nif_image_get_fields(ErlNifEnv *env, int argc,
   ErlNifTime start;
   gchar **fields;
   ERL_NIF_TERM list;
-  ERL_NIF_TERM bin;
-  ssize_t length;
-  unsigned char *temp;
 
   start = enif_monotonic_time(ERL_NIF_USEC);
 
@@ -406,10 +403,7 @@ ERL_NIF_TERM nif_image_get_fields(ErlNifEnv *env, int argc,
 
   list = enif_make_list(env, 0);
   for (int i = 0; fields && fields[i] != NULL; i++) {
-    length = strlen(fields[i]);
-    temp = enif_make_new_binary(env, length, &bin);
-    memcpy(temp, fields[i], length);
-
+    ERL_NIF_TERM bin = make_binary(env, fields[i]);
     list = enif_make_list_cell(env, bin, list);
   }
   g_strfreev(fields);
@@ -626,9 +620,6 @@ ERL_NIF_TERM nif_image_get_as_string(ErlNifEnv *env, int argc,
   char header_name[MAX_HEADER_NAME_LENGTH];
   GType type;
   char *value;
-  ERL_NIF_TERM bin;
-  ssize_t length;
-  unsigned char *temp;
 
   start = enif_monotonic_time(ERL_NIF_USEC);
 
@@ -654,12 +645,8 @@ ERL_NIF_TERM nif_image_get_as_string(ErlNifEnv *env, int argc,
     goto exit;
   }
 
-  length = strlen(value);
-  temp = enif_make_new_binary(env, strlen(value), &bin);
-  memcpy(temp, value, length);
+  ret = make_ok(env, make_binary(env, value));
   g_free(value);
-
-  ret = make_ok(env, bin);
 
 exit:
   notify_consumed_timeslice(env, start, enif_monotonic_time(ERL_NIF_USEC));

@@ -1,0 +1,49 @@
+!IFNDEF MIX_APP_PATH
+!ERROR Run mix compile from the project root
+!ENDIF
+
+APP = $(MIX_APP_PATH:/=\)
+BUILD = $(APP)\vix_build
+PRIV = $(APP)\priv
+
+!IF "$(VIX_COMPILATION_MODE)" == "PLATFORM_PROVIDED_LIBVIPS"
+!IF "$(VIX_LIBVIPS_PREFIX)" == ""
+!ERROR Set VIX_LIBVIPS_PREFIX to the x64 libvips SDK directory
+!ENDIF
+SDK = $(VIX_LIBVIPS_PREFIX:/=\)
+!ELSE
+SDK = $(BUILD)\precompiled_libvips
+VIX_SDK_STAMP = "$(SDK)\.installed"
+!ENDIF
+
+CFLAGS = /nologo /O2 /MD /std:c11 /W3 /D_CRT_SECURE_NO_WARNINGS \
+    /I"$(ERTS_INCLUDE_DIR)" /I"$(SDK)\include" \
+    /I"$(SDK)\include\glib-2.0" /I"$(SDK)\lib\glib-2.0\include"
+
+# Rebuild to avoid stale objects when the SDK or compiler flags change.
+all: $(VIX_SDK_STAMP)
+	@if not exist "$(BUILD)" mkdir "$(BUILD)"
+	@if not exist "$(PRIV)" mkdir "$(PRIV)"
+	cl $(CFLAGS) /LD /Fo"$(BUILD)/" c_src\*.c c_src\g_object\*.c \
+	    /Fe"$(BUILD)\vix.dll" /link /MACHINE:X64 /IMPLIB:"$(BUILD)\vix.lib" "$(SDK)\lib\libvips.lib"
+	copy /Y "$(SDK)\lib\libvips-42.dll" "$(PRIV)\libvips-42.dll" >nul
+!IFDEF VIX_SDK_STAMP
+	copy /Y "$(SDK)\THIRD-PARTY-NOTICES.md" "$(PRIV)\THIRD-PARTY-NOTICES.md" >nul
+!ENDIF
+	@rem elixir_make treats the presence of vix.dll as a completed install.
+	move /Y "$(BUILD)\vix.dll" "$(PRIV)\vix.dll" >nul
+
+!IFDEF VIX_SDK_STAMP
+$(VIX_SDK_STAMP): build_scripts\precompiler.exs
+	elixir build_scripts\precompiler.exs "$(BUILD)"
+	@type nul > "$(SDK)\.installed"
+!ENDIF
+
+clean:
+	@if exist "$(PRIV)\vix.dll" del /Q "$(PRIV)\vix.dll"
+	@if exist "$(PRIV)\libvips-42.dll" del /Q "$(PRIV)\libvips-42.dll"
+	@if exist "$(PRIV)\THIRD-PARTY-NOTICES.md" del /Q "$(PRIV)\THIRD-PARTY-NOTICES.md"
+	@if exist "$(BUILD)\*.obj" del /Q "$(BUILD)\*.obj"
+
+clean_precompiled_libvips: clean
+	@if exist "$(BUILD)" rmdir /S /Q "$(BUILD)"

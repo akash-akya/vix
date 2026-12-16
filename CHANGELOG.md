@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Add Windows x64 support.
+- Preserve the full range of unsigned and 64-bit integer metadata.
+- Reject embedded NUL bytes in native string arguments.
+
 ## [0.45.0](https://github.com/akash-akya/vix/releases/tag/v0.45.0) — 2026-12-14
 
 - Fix a BEAM crash when streaming small images concurrently. A save could finish before its thread was ready to join. Thanks to @kipcole9 for identifying the race and providing a reproducer in [#236](https://github.com/akash-akya/vix/pull/236). Fixed in [#237](https://github.com/akash-akya/vix/pull/237).

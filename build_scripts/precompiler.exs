@@ -16,7 +16,8 @@ defmodule Vix.LibvipsPrecompiled do
     "linux-armv6" => "36c873b6cbbe9546ccf170108d05b06419c52eee3fb653011d7ed258666a6fb9",
     "linux-x64" => "59b7be048cddf220f530bf3637dd124c7a67f9bbedda1af5e59108712af7f13a",
     "linuxmusl-arm64v8" => "9d90fb7d164dbda0e2eac52f61cc790a8694ba10bfef5441df6bb7dfad8b840b",
-    "linuxmusl-x64" => "e03fbfaf37c7c57bd5a4e90b90dbde8a0c8f1f2859f4b25bc920b2e692b741de"
+    "linuxmusl-x64" => "e03fbfaf37c7c57bd5a4e90b90dbde8a0c8f1f2859f4b25bc920b2e692b741de",
+    "win32-x64" => "82f70229d76e43c4fc4a03503b4162d46a759937f296655cece61f7fe3510844"
   }
 
   def fetch_libvips(build_dir) do
@@ -65,6 +66,9 @@ defmodule Vix.LibvipsPrecompiled do
 
       {"aarch64", "apple", "darwin"} ->
         {:ok, "darwin-arm64v8"}
+
+      {"x86_64", "windows", "msvc"} ->
+        {:ok, "win32-x64"}
 
       _ ->
         raise "Unsupported libvips target: #{arch}-#{os}-#{abi}"

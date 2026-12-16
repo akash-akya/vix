@@ -3,8 +3,18 @@ defmodule Vix.Nif do
   @on_load :load_nifs
 
   def load_nifs do
-    nif_path = :filename.join(:code.priv_dir(:vix), "vix")
-    :erlang.load_nif(nif_path, load_config())
+    priv = :code.priv_dir(:vix)
+
+    # Windows needs a native absolute path to resolve DLLs beside the NIF.
+    nif_path = priv |> :filename.join("vix") |> :filename.absname() |> :filename.nativename()
+
+    # A broken installation must not fall back to a DLL on the search path.
+    if match?({:win32, _}, :os.type()) and
+         not File.regular?(:filename.join(priv, "libvips-42.dll")) do
+      {:error, {:load_failed, "Missing libvips-42.dll in #{priv}"}}
+    else
+      :erlang.load_nif(nif_path, load_config())
+    end
   end
 
   # GObject

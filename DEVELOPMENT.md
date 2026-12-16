@@ -11,9 +11,16 @@ Set `VIX_COMPILATION_MODE` to override the default for the current build.
 - `PRECOMPILED_NIF_AND_LIBVIPS` is the default in other environments. Mix
   normally builds dependencies in `prod`, so applications using Vix still
   get the precompiled NIF and libvips together.
-- `PLATFORM_PROVIDED_LIBVIPS` uses `pkg-config vips` and links against the host
-  libvips. It requires GLib 2.58 or later for atomic reference-counted boxes.
-  Set `VIX_LIBVIPS_PREFIX` to test a specific local libvips install.
+- `PLATFORM_PROVIDED_LIBVIPS` links against an existing libvips installation.
+  It requires GLib 2.58 or later for atomic reference-counted boxes. On Unix,
+  Vix uses `pkg-config vips`. Set `VIX_LIBVIPS_PREFIX` to select a specific
+  installation.
+
+For Windows x64 source builds, install the Visual Studio C++ Build Tools and
+Windows SDK. Run Mix from an x64 Developer PowerShell with `cl` and `nmake`
+on PATH. In `PLATFORM_PROVIDED_LIBVIPS` mode, set `VIX_LIBVIPS_PREFIX` to a
+sharp-libvips SDK containing `lib/libvips.lib` and `lib/libvips-42.dll`. The
+DLL must also export GLib and GObject symbols.
 
 Mix keeps native build files in each environment's `lib/vix/vix_build` and
 runtime files in `lib/vix/priv`. If an old checkout has a top-level `priv`
@@ -62,6 +69,7 @@ Current target mapping:
 | `armv7l-linux-gnueabihf` | `sharp-libvips-linux-armv6.tar.gz` |
 | `x86_64-apple-darwin` | `sharp-libvips-darwin-x64.tar.gz` |
 | `aarch64-apple-darwin` | `sharp-libvips-darwin-arm64v8.tar.gz` |
+| `x86_64-windows-msvc` | `sharp-libvips-win32-x64.tar.gz` |
 
 For precompiled POSIX builds, Vix links directly to `libvips-cpp`:
 
@@ -130,6 +138,7 @@ which only needs musl 1.2.4+.
 - Linux precompiled NIF mode with `mix elixir_make.checksum --only-local`.
 - ARM precompiled smoke test through Docker/QEMU.
 - macOS precompiled NIF and `PRECOMPILED_LIBVIPS` through Nix.
+- Windows x64 in all three compilation modes.
 - compile with warnings as errors, unused dependency checks, formatter, Credo,
   and Dialyzer.
 
@@ -253,7 +262,7 @@ Use this when Vix should consume a new sharp-libvips release.
 
    - Update `@release_tag` and the `@sha256` map in `build_scripts/precompiler.exs`
      together. Check every mapped archive against its release digest.
-   - If the package layout changed, update `c_src/Makefile`,
+   - If the package layout changed, update `c_src/Makefile`, `Makefile.win`,
      `make_precompiler_priv_paths` in `mix.exs`, and the target mapping in
      `build_scripts/precompiler.exs`.
 

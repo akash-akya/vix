@@ -239,13 +239,11 @@ ERL_NIF_TERM nif_vips_ref_string(ErlNifEnv *env, int argc,
 
   start = enif_monotonic_time(ERL_NIF_USEC);
 
-  if (!enif_inspect_iolist_as_binary(env, argv[0], &bin)) {
-    error("failed to get binary from erl term");
+  if (!inspect_string(env, argv[0], &bin)) {
     ret = enif_make_badarg(env);
     goto exit;
   }
 
-  // we ensure that data is appended with NULL while passing string from elixir
   vips_ref_string = vips_ref_string_new((const char *)bin.data);
 
   if (!vips_ref_string) {

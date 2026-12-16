@@ -102,7 +102,14 @@ jobs:
         run: mix deps.get
       - run: mix test --trace
 
+  windows:
+    needs: linux-precompiled-libvips
+    if: needs.linux-precompiled-libvips.outputs.docs_only != 'true'
+    uses: ./.github/workflows/windows.yaml
+
   linux-precompiled-libvips:
+    outputs:
+      docs_only: ${{ steps.changes.outputs.docs_only }}
     runs-on: ubuntu-24.04
     name: Test Pre-compiled libvips - Elixir ${{matrix.elixir}} / OTP ${{matrix.otp}}
     timeout-minutes: 30
@@ -119,6 +126,16 @@ jobs:
 
       - name: Checkout code
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - name: Skip Windows for documentation-only pull requests
+        id: changes
+        if: github.event_name == 'pull_request'
+        run: |
+          # The first parent of GitHub's PR merge commit is the base branch.
+          if git diff --quiet HEAD^1 HEAD -- . ':(exclude)*.md' ':(exclude)livebooks/**'; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Cache Dependencies
         id: mix-cache

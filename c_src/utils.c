@@ -1,10 +1,9 @@
 #include "utils.h"
 #include <glib-object.h>
 #include <stdbool.h>
+#include <string.h>
 
 ErlNifResourceType *VIX_BINARY_RT;
-
-int MAX_G_TYPE_NAME_LENGTH = 1024;
 
 ERL_NIF_TERM ATOM_OK;
 ERL_NIF_TERM ATOM_ERROR;
@@ -14,10 +13,6 @@ ERL_NIF_TERM ATOM_FALSE;
 ERL_NIF_TERM ATOM_NULL_VALUE;
 ERL_NIF_TERM ATOM_UNDEFINED;
 ERL_NIF_TERM ATOM_EAGAIN;
-
-const guint VIX_LOG_LEVEL_NONE = 0;
-const guint VIX_LOG_LEVEL_WARNING = 1;
-const guint VIX_LOG_LEVEL_ERROR = 2;
 
 guint VIX_LOG_LEVEL = VIX_LOG_LEVEL_NONE;
 
@@ -64,7 +59,7 @@ ERL_NIF_TERM make_atom(ErlNifEnv *env, const char *name) {
 
 ERL_NIF_TERM make_binary(ErlNifEnv *env, const char *str) {
   ERL_NIF_TERM bin;
-  ssize_t length;
+  size_t length;
   unsigned char *temp;
 
   length = strlen(str);
@@ -72,6 +67,12 @@ ERL_NIF_TERM make_binary(ErlNifEnv *env, const char *str) {
   memcpy(temp, str, length);
 
   return bin;
+}
+
+// Elixir passes string iodata with a single trailing NUL.
+bool inspect_string(ErlNifEnv *env, ERL_NIF_TERM term, ErlNifBinary *bin) {
+  return enif_inspect_iolist_as_binary(env, term, bin) && bin->size > 0 &&
+         memchr(bin->data, 0, bin->size) == bin->data + bin->size - 1;
 }
 
 bool get_binary(ErlNifEnv *env, ERL_NIF_TERM bin_term, char *str,
@@ -85,6 +86,11 @@ bool get_binary(ErlNifEnv *env, ERL_NIF_TERM bin_term, char *str,
 
   if (bin.size >= dest_size) {
     error("destination size is smaller than required");
+    return false;
+  }
+
+  if (bin.size && memchr(bin.data, 0, bin.size)) {
+    error("embedded NUL in string");
     return false;
   }
 
@@ -160,7 +166,7 @@ void notify_consumed_timeslice(ErlNifEnv *env, ErlNifTime start,
     pct = 100;
   else if (pct == 0)
     pct = 1;
-  enif_consume_timeslice(env, pct);
+  enif_consume_timeslice(env, (int)pct);
 }
 
 ERL_NIF_TERM to_binary_term(ErlNifEnv *env, void *data, size_t size) {

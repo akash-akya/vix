@@ -21,25 +21,56 @@ defmodule Vix.NifTest do
     assert IO.iodata_length(binary) == width * height * bands
   end
 
-  @tag :requires_current_nif
-  test "save stops when the reader exits" do
-    parent = self()
+  describe "current native implementation" do
+    @describetag :requires_current_nif
 
-    reader =
-      spawn(fn ->
-        {:ok, {_pipe, target}} = Nif.nif_target_new()
-        send(parent, {:target, target})
-        receive do: (:stop -> :ok)
-      end)
+    test "integer metadata keeps its full width" do
+      {:ok, image} = Nif.nif_image_new()
 
-    assert_receive {:target, target}
-    {:ok, im} = Nif.nif_image_new_from_file(img_path("puppies.jpg"))
+      for {type, value} <- [
+            {"guint", 4_294_967_295},
+            {"gint64", -9_223_372_036_854_775_808},
+            {"guint64", 18_446_744_073_709_551_615}
+          ] do
+        assert :ok = Nif.nif_image_set_metadata(image, type, type, value)
+        assert {:ok, {^type, ^value}} = Nif.nif_image_get_header(image, type)
+      end
+    end
 
-    # nobody reads, so the save waits once the pipe is full
-    ref = make_ref()
-    :ok = Nif.nif_image_to_target_async(ref, im, target, ".png[compression=0]")
-    send(reader, :stop)
+    test "filenames cannot be truncated at an embedded NUL" do
+      assert_raise ArgumentError, fn ->
+        Nif.nif_image_new_from_file(img_path("puppies.jpg") <> <<0>> <> ".invalid")
+      end
+    end
 
-    assert_receive {^ref, {:error, _}}, 5_000
+    test "native strings require exactly one trailing NUL" do
+      {:ok, image} = Nif.nif_image_new()
+
+      for value <- ["unterminated", "a\0b\0", ""] do
+        assert_raise ArgumentError, fn -> Nif.nif_vips_ref_string(value) end
+        assert {:error, _} = Nif.nif_image_set_metadata(image, "key", "gchararray", value)
+      end
+    end
+
+    test "save stops when the reader exits" do
+      parent = self()
+
+      reader =
+        spawn(fn ->
+          {:ok, {_pipe, target}} = Nif.nif_target_new()
+          send(parent, {:target, target})
+          receive do: (:stop -> :ok)
+        end)
+
+      assert_receive {:target, target}
+      {:ok, im} = Nif.nif_image_new_from_file(img_path("puppies.jpg"))
+
+      # nobody reads, so the save waits once the pipe is full
+      ref = make_ref()
+      :ok = Nif.nif_image_to_target_async(ref, im, target, ".png[compression=0]")
+      send(reader, :stop)
+
+      assert_receive {^ref, {:error, _}}, 5_000
+    end
   end
 end

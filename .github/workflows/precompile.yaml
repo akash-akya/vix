@@ -132,3 +132,73 @@ jobs:
           overwrite_files: true
           files: |
             cache/*.tar.gz
+
+  windows:
+    strategy:
+      matrix:
+        include:
+          - elixir: 1.18.x
+            otp: 25.x
+            nif: '2.16'
+          - elixir: 1.19.x
+            otp: 27.x
+            nif: '2.17'
+    uses: ./.github/workflows/windows.yaml
+    with:
+      otp: ${{ matrix.otp }}
+      elixir: ${{ matrix.elixir }}
+      nif: ${{ matrix.nif }}
+
+  windows-consumer:
+    needs: windows
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      ELIXIR_MAKE_CACHE_DIR: ${{ github.workspace }}\cache
+      MAKE: no-source-build-allowed
+      VIX_COMPILATION_MODE: PRECOMPILED_NIF_AND_LIBVIPS
+    steps:
+      - uses: actions/checkout@v5
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: 29.x
+          elixir-version: 1.20.x
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-2.17
+      - run: mix deps.get
+      - name: Test OTP 29 fallback to NIF 2.17
+        run: mix test
+      - name: Inspect Hex package
+        run: mix hex.build --unpack --output package
+      - name: Assemble release from packaged sources
+        working-directory: package
+        env:
+          MIX_ENV: prod
+          MIX_DEPS_PATH: ${{ github.workspace }}\deps
+        run: |
+          if (!(Test-Path Makefile.win)) { throw 'Missing Makefile.win in Hex package' }
+          Copy-Item ..\mix.lock .
+          mix release
+      - name: Load Vix from outside the release directory
+        run: |
+          $version = .\package\_build\prod\rel\vix\bin\vix.bat eval "IO.puts(Vix.Vips.version())"
+          if ($LASTEXITCODE -ne 0 -or !($version -match '^\d+\.\d+\.\d+$')) {
+            throw "Release failed to load libvips: $version"
+          }
+
+  publish-windows:
+    needs: windows-consumer
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: windows-*
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            windows-2.16/cache/*.tar.gz
+            windows-2.17/cache/*.tar.gz
+          fail_on_unmatched_files: true

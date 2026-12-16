@@ -25,7 +25,7 @@
 #define elapsed_microseconds() 0
 #endif
 
-extern const guint VIX_LOG_LEVEL_ERROR;
+enum { VIX_LOG_LEVEL_NONE, VIX_LOG_LEVEL_WARNING, VIX_LOG_LEVEL_ERROR };
 extern guint VIX_LOG_LEVEL;
 
 #define error(...)                                                             \
@@ -85,7 +85,7 @@ typedef struct _VixBinaryResource {
 
 extern ErlNifResourceType *VIX_BINARY_RT;
 
-extern int MAX_G_TYPE_NAME_LENGTH;
+enum { MAX_G_TYPE_NAME_LENGTH = 1024 };
 
 extern ERL_NIF_TERM ATOM_OK;
 
@@ -116,6 +116,8 @@ ERL_NIF_TERM make_error_term(ErlNifEnv *env, ERL_NIF_TERM term);
 ERL_NIF_TERM make_atom(ErlNifEnv *env, const char *name);
 
 ERL_NIF_TERM make_binary(ErlNifEnv *env, const char *str);
+
+bool inspect_string(ErlNifEnv *env, ERL_NIF_TERM term, ErlNifBinary *bin);
 
 bool get_binary(ErlNifEnv *env, ERL_NIF_TERM bin_term, char *str, size_t size);
 

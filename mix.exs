@@ -20,6 +20,7 @@ defmodule Vix.MixProject do
       elixirc_paths: elixirc_paths(Mix.env()),
       compilers: [:elixir_make] ++ Mix.compilers(),
       make_targets: ["all"],
+      make_executable: if(match?({:win32, _}, :os.type()), do: "nmake", else: :default),
       make_env: %{"VIX_COMPILATION_MODE" => mode},
       deps: deps(),
       aliases: aliases(),
@@ -35,8 +36,8 @@ defmodule Vix.MixProject do
         "vix.*",
         "precompiled_libvips/lib/libvips-cpp.*.dylib",
         "precompiled_libvips/lib/libvips-cpp.so.*",
-        "precompiled_libvips/lib/*.dll",
-        "precompiled_libvips/lib/*.lib"
+        "libvips-42.dll",
+        "THIRD-PARTY-NOTICES.md"
       ],
       make_precompiler_nif_versions: [
         versions: ["2.16", "2.17"]
@@ -68,7 +69,7 @@ defmodule Vix.MixProject do
               "<%= cxx %> -arch arm64"
             }
           },
-          {:win32, :nt} => %{}
+          {:win32, :nt} => %{"x86_64-windows-msvc" => {"cl", "cl"}}
         }
       ],
 
@@ -138,7 +139,7 @@ defmodule Vix.MixProject do
       # Keep the Hex package limited to runtime build inputs.
       # Repository-only helpers such as scripts/ are intentionally excluded.
       files:
-        ~w(lib build_scripts checksum.exs mix.exs README.md CHANGELOG.md DEVELOPMENT.md LICENSE Makefile c_src/Makefile c_src/*.{h,c} c_src/g_object/*.{h,c}),
+        ~w(lib build_scripts checksum.exs mix.exs README.md CHANGELOG.md DEVELOPMENT.md LICENSE Makefile Makefile.win c_src/Makefile c_src/*.{h,c} c_src/g_object/*.{h,c}),
       links: %{
         GitHub: @scm_url,
         libvips: "https://libvips.github.io/libvips"
