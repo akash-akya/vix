@@ -53,6 +53,9 @@ jobs:
           export ELIXIR_MAKE_CACHE_DIR=$(pwd)/cache
           mkdir -p "${ELIXIR_MAKE_CACHE_DIR}"
           mix elixir_make.precompile
+          for archive in cache/*.tar.gz; do
+            tar -tzf "$archive" LICENSE precompiled_libvips/{THIRD-PARTY-NOTICES.md,versions.json}
+          done
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
@@ -126,6 +129,9 @@ jobs:
           export ELIXIR_MAKE_CACHE_DIR=$(pwd)/cache
           mkdir -p "${ELIXIR_MAKE_CACHE_DIR}"
           mix elixir_make.precompile
+          for archive in cache/*.tar.gz; do
+            tar -tzf "$archive" LICENSE precompiled_libvips/{THIRD-PARTY-NOTICES.md,versions.json}
+          done
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:

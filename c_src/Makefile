@@ -217,10 +217,13 @@ $(BUILD)/obj/%.o: %.c Makefile $(COMPILE_CONFIG) $(SDK_STAMP)
 	$(Q)$(MKDIR_P) "$(@D)"
 	$(c_verbose)$(CC) -c $(CFLAGS) -MMD -MP -o "$@" "$<"
 
-$(VIX): $(LINK_CONFIG) $(OBJ) | $(PREFIX)
+$(VIX): $(LINK_CONFIG) $(OBJ) ../LICENSE | $(PREFIX)
+	$(Q)cp ../LICENSE "$(PREFIX)/"
 	$(Q)$(RM) -r "$(PREFIX)/precompiled_libvips"
 ifdef SDK_STAMP
 	$(Q)$(MKDIR_P) "$(PREFIX)/precompiled_libvips/lib"
+	$(Q)cp "$(PRECOMPILED_LIBVIPS_PATH)/THIRD-PARTY-NOTICES.md" \
+		"$(PRECOMPILED_LIBVIPS_PATH)/versions.json" "$(PREFIX)/precompiled_libvips/"
 	$(Q)cp $(RUNTIME_LIB) "$(PREFIX)/precompiled_libvips/lib/"
 endif
 	$(link_verbose)$(CC) $(OBJ) -o "$@" $(LDFLAGS) $(LDLIBS)
@@ -233,7 +236,7 @@ $(SDK_STAMP): ../build_scripts/precompiler.exs | $(BUILD)
 endif
 
 clean:
-	$(Q)$(RM) "$(VIX)" "$(COMPILE_CONFIG)" "$(LINK_CONFIG)"
+	$(Q)$(RM) "$(VIX)" "$(PREFIX)/LICENSE" "$(COMPILE_CONFIG)" "$(LINK_CONFIG)"
 	$(Q)$(RM) -r "$(BUILD)/obj" "$(PREFIX)/precompiled_libvips"
 
 clean_precompiled_libvips: clean

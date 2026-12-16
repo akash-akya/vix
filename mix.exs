@@ -34,10 +34,12 @@ defmodule Vix.MixProject do
       make_precompiler_url: "#{@scm_url}/releases/download/v#{@version}/@{artefact_filename}",
       make_precompiler_priv_paths: [
         "vix.*",
+        "LICENSE",
+        "libvips-42.dll",
         "precompiled_libvips/lib/libvips-cpp.*.dylib",
         "precompiled_libvips/lib/libvips-cpp.so.*",
-        "libvips-42.dll",
-        "THIRD-PARTY-NOTICES.md"
+        "precompiled_libvips/THIRD-PARTY-NOTICES.md",
+        "precompiled_libvips/versions.json"
       ],
       make_precompiler_nif_versions: [
         versions: ["2.16", "2.17"]

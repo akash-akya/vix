@@ -62,7 +62,9 @@ jobs:
             throw "Unexpected Windows archive list: $archives"
           }
           $files = tar -tzf $archives[0].FullName
-          $expected = 'vix.dll', 'libvips-42.dll', 'THIRD-PARTY-NOTICES.md'
+          $expected = 'vix.dll', 'libvips-42.dll', 'LICENSE',
+                      'precompiled_libvips/THIRD-PARTY-NOTICES.md',
+                      'precompiled_libvips/versions.json'
           if ($LASTEXITCODE -ne 0 -or (Compare-Object $expected $files)) {
             throw "Unexpected archive contents: $files"
           }

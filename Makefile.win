@@ -5,6 +5,7 @@
 APP = $(MIX_APP_PATH:/=\)
 BUILD = $(APP)\vix_build
 PRIV = $(APP)\priv
+VIPS_METADATA = $(PRIV)\precompiled_libvips
 
 !IF "$(VIX_COMPILATION_MODE)" == "PLATFORM_PROVIDED_LIBVIPS"
 !IF "$(VIX_LIBVIPS_PREFIX)" == ""
@@ -27,8 +28,12 @@ all: $(VIX_SDK_STAMP)
 	cl $(CFLAGS) /LD /Fo"$(BUILD)/" c_src\*.c c_src\g_object\*.c \
 	    /Fe"$(BUILD)\vix.dll" /link /MACHINE:X64 /IMPLIB:"$(BUILD)\vix.lib" "$(SDK)\lib\libvips.lib"
 	copy /Y "$(SDK)\lib\libvips-42.dll" "$(PRIV)\libvips-42.dll" >nul
+	copy /Y LICENSE "$(PRIV)\LICENSE" >nul
+	@if exist "$(VIPS_METADATA)" rmdir /S /Q "$(VIPS_METADATA)"
 !IFDEF VIX_SDK_STAMP
-	copy /Y "$(SDK)\THIRD-PARTY-NOTICES.md" "$(PRIV)\THIRD-PARTY-NOTICES.md" >nul
+	@mkdir "$(VIPS_METADATA)"
+	copy /Y "$(SDK)\THIRD-PARTY-NOTICES.md" "$(VIPS_METADATA)" >nul
+	copy /Y "$(SDK)\versions.json" "$(VIPS_METADATA)" >nul
 !ENDIF
 	@rem elixir_make treats the presence of vix.dll as a completed install.
 	move /Y "$(BUILD)\vix.dll" "$(PRIV)\vix.dll" >nul
@@ -42,7 +47,8 @@ $(VIX_SDK_STAMP): build_scripts\precompiler.exs
 clean:
 	@if exist "$(PRIV)\vix.dll" del /Q "$(PRIV)\vix.dll"
 	@if exist "$(PRIV)\libvips-42.dll" del /Q "$(PRIV)\libvips-42.dll"
-	@if exist "$(PRIV)\THIRD-PARTY-NOTICES.md" del /Q "$(PRIV)\THIRD-PARTY-NOTICES.md"
+	@if exist "$(PRIV)\LICENSE" del /Q "$(PRIV)\LICENSE"
+	@if exist "$(VIPS_METADATA)" rmdir /S /Q "$(VIPS_METADATA)"
 	@if exist "$(BUILD)\*.obj" del /Q "$(BUILD)\*.obj"
 
 clean_precompiled_libvips: clean
