@@ -63,6 +63,21 @@ defmodule Vix.NifTest do
       assert {:error, _} = Nif.nif_image_new_matrix_from_array(max, max, [1.0], 1.0, 0.0)
     end
 
+    test "invalid enum and flag values leave metadata unchanged" do
+      {:ok, image} = Nif.nif_image_new()
+
+      for {type, valid, invalid, expected} <- [
+            {"VipsBandFormat", 0, 200, :VIPS_FORMAT_UCHAR},
+            {"VipsForeignFlags", 3, 1025, [:VIPS_FOREIGN_BIGENDIAN, :VIPS_FOREIGN_PARTIAL]}
+          ] do
+        assert {:error, _} = Nif.nif_image_set_metadata(image, type, type, invalid)
+        assert {:error, _} = Nif.nif_image_get_header(image, type)
+        assert :ok = Nif.nif_image_set_metadata(image, type, type, valid)
+        assert {:error, _} = Nif.nif_image_update_metadata(image, type, invalid)
+        assert {:ok, {^type, ^expected}} = Nif.nif_image_get_header(image, type)
+      end
+    end
+
     test "integer metadata keeps its full width" do
       {:ok, image} = Nif.nif_image_new()
 

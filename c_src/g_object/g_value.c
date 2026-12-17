@@ -17,17 +17,33 @@ static VixResult set_enum(ErlNifEnv *env, ERL_NIF_TERM term, GValue *gvalue) {
     return res;
   }
 
+  GEnumClass *enum_class = g_type_class_ref(G_VALUE_TYPE(gvalue));
+  bool valid = g_enum_get_value(enum_class, value) != NULL;
+  g_type_class_unref(enum_class);
+  if (!valid) {
+    SET_ERROR_RESULT(env, "unknown enum value", res);
+    return res;
+  }
+
   g_value_set_enum(gvalue, value);
   SET_VIX_RESULT(res, ATOM_OK);
   return res;
 }
 
 static VixResult set_flags(ErlNifEnv *env, ERL_NIF_TERM term, GValue *gvalue) {
-  int value;
+  guint value;
   VixResult res;
 
-  if (!enif_get_int(env, term, &value)) {
+  if (!enif_get_uint(env, term, &value)) {
     SET_ERROR_RESULT(env, "failed to get flag int value from erl term", res);
+    return res;
+  }
+
+  GFlagsClass *flags_class = g_type_class_ref(G_VALUE_TYPE(gvalue));
+  guint unknown = value & ~flags_class->mask;
+  g_type_class_unref(flags_class);
+  if (unknown) {
+    SET_ERROR_RESULT(env, "unknown flag value", res);
     return res;
   }
 
@@ -242,10 +258,7 @@ static VixResult get_enum_as_atom(ErlNifEnv *env, GValue *gvalue) {
 }
 
 static VixResult get_flags(ErlNifEnv *env, GValue *gvalue) {
-  gint flags_int;
-
-  flags_int = g_value_get_flags(gvalue);
-  return vix_result(enif_make_int(env, flags_int));
+  return vix_result(enif_make_uint(env, g_value_get_flags(gvalue)));
 }
 
 static VixResult get_flags_as_atoms(ErlNifEnv *env, GValue *gvalue) {
