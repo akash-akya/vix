@@ -32,8 +32,10 @@ defmodule Vix.NifTest do
       assert {:error, _} = Nif.nif_image_new_from_source(image, "")
       assert {:error, _} = Nif.nif_image_set_metadata(image, "key", "VipsImage", source)
 
-      assert {:error, _} =
-               Nif.nif_image_set_metadata(image, "key", "VipsArrayDouble", Nif.nif_int_array([1]))
+      ints = Nif.nif_int_array([1])
+      assert {:ok, [1]} = Nif.nif_vips_int_array_to_erl_list(ints)
+      assert {:error, _} = Nif.nif_vips_double_array_to_erl_list(ints)
+      assert {:error, _} = Nif.nif_image_set_metadata(image, "key", "VipsArrayDouble", ints)
     end
 
     test "array constructors reject invalid elements" do

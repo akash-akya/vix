@@ -163,12 +163,10 @@ static VixResult set_double(ErlNifEnv *env, ERL_NIF_TERM term, GValue *gvalue) {
 }
 
 static VixResult set_boxed(ErlNifEnv *env, ERL_NIF_TERM term, GValue *gvalue) {
-  gpointer ptr = NULL;
+  gpointer ptr = erl_term_to_g_boxed(env, term, G_VALUE_TYPE(gvalue));
   VixResult res;
 
-  GType type;
-  if (!erl_term_boxed_type(env, term, &type) || type != G_VALUE_TYPE(gvalue) ||
-      !erl_term_to_g_boxed(env, term, &ptr)) {
+  if (!ptr) {
     SET_ERROR_RESULT(env, "failed to get boxed pointer from erl term", res);
     return res;
   }

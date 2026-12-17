@@ -12,7 +12,7 @@ typedef struct _GBoxedResource {
   gpointer boxed_ptr;
 } GBoxedResource;
 
-bool erl_term_to_g_boxed(ErlNifEnv *env, ERL_NIF_TERM term, gpointer *ptr);
+gpointer erl_term_to_g_boxed(ErlNifEnv *env, ERL_NIF_TERM term, GType type);
 
 bool erl_term_boxed_type(ErlNifEnv *env, ERL_NIF_TERM term, GType *type);
 

@@ -8,15 +8,14 @@
 
 ErlNifResourceType *G_BOXED_RT;
 
-bool erl_term_to_g_boxed(ErlNifEnv *env, ERL_NIF_TERM term, gpointer *ptr) {
+gpointer erl_term_to_g_boxed(ErlNifEnv *env, ERL_NIF_TERM term, GType type) {
   GBoxedResource *boxed_r = NULL;
 
-  if (enif_get_resource(env, term, G_BOXED_RT, (void **)&boxed_r)) {
-    (*ptr) = boxed_r->boxed_ptr;
-    return true;
-  }
+  if (!enif_get_resource(env, term, G_BOXED_RT, (void **)&boxed_r) ||
+      boxed_r->boxed_type != type)
+    return NULL;
 
-  return false;
+  return boxed_r->boxed_ptr;
 }
 
 bool erl_term_boxed_type(ErlNifEnv *env, ERL_NIF_TERM term, GType *type) {
