@@ -489,6 +489,19 @@ exit:
   return ret;
 }
 
+static ERL_NIF_TERM set_metadata(ErlNifEnv *env, VipsImage *image,
+                                 const char *name, GType type,
+                                 ERL_NIF_TERM value) {
+  GValue gvalue = G_VALUE_INIT;
+  VixResult res = erl_term_to_g_value(env, type, value, &gvalue);
+
+  if (res.is_success)
+    vips_image_set(image, name, &gvalue);
+  g_value_unset(&gvalue);
+
+  return res.is_success ? ATOM_OK : enif_make_tuple2(env, ATOM_ERROR, res.result);
+}
+
 ERL_NIF_TERM nif_image_update_metadata(ErlNifEnv *env, int argc,
                                        const ERL_NIF_TERM argv[]) {
   ASSERT_ARGC(argc, 3);
@@ -498,8 +511,6 @@ ERL_NIF_TERM nif_image_update_metadata(ErlNifEnv *env, int argc,
   GType type;
   ERL_NIF_TERM ret;
   ErlNifTime start;
-  GValue gvalue = {0};
-  VixResult res;
 
   start = enif_monotonic_time(ERL_NIF_USEC);
 
@@ -521,15 +532,7 @@ ERL_NIF_TERM nif_image_update_metadata(ErlNifEnv *env, int argc,
     goto exit;
   }
 
-  res = erl_term_to_g_value(env, type, argv[2], &gvalue);
-
-  if (res.is_success) {
-    vips_image_set(image, name, &gvalue);
-    ret = ATOM_OK;
-  } else {
-    ret = enif_make_tuple2(env, ATOM_ERROR, res.result);
-  }
-  g_value_unset(&gvalue);
+  ret = set_metadata(env, image, name, type, argv[2]);
 
 exit:
   notify_consumed_timeslice(env, start, enif_monotonic_time(ERL_NIF_USEC));
@@ -546,8 +549,6 @@ ERL_NIF_TERM nif_image_set_metadata(ErlNifEnv *env, int argc,
   GType type;
   ERL_NIF_TERM ret;
   ErlNifTime start;
-  GValue gvalue = {0};
-  VixResult res;
 
   start = enif_monotonic_time(ERL_NIF_USEC);
 
@@ -573,15 +574,7 @@ ERL_NIF_TERM nif_image_set_metadata(ErlNifEnv *env, int argc,
     goto exit;
   }
 
-  res = erl_term_to_g_value(env, type, argv[3], &gvalue);
-
-  if (res.is_success) {
-    vips_image_set(image, name, &gvalue);
-    ret = ATOM_OK;
-  } else {
-    ret = enif_make_tuple2(env, ATOM_ERROR, res.result);
-  }
-  g_value_unset(&gvalue);
+  ret = set_metadata(env, image, name, type, argv[3]);
 
 exit:
   notify_consumed_timeslice(env, start, enif_monotonic_time(ERL_NIF_USEC));
