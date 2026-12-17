@@ -91,15 +91,7 @@ jobs:
         run: mix test
       - name: Test the NIF with AddressSanitizer and UBSan
         if: steps.changes.outputs.docs_only != 'true'
-        env:
-          MIX_ENV: test
-          CFLAGS: -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all
-          LDFLAGS: -fsanitize=address,undefined
-          # LeakSanitizer would also report allocations retained by the BEAM.
-          ASAN_OPTIONS: detect_leaks=0
-        run: |
-          mix compile.elixir_make
-          LD_PRELOAD="$(gcc -print-file-name=libasan.so)" mix test --no-compile
+        run: make sanitize
 
   native:
     needs: linux
