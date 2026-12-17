@@ -98,7 +98,7 @@ ERL_NIF_TERM nif_int_array(ErlNifEnv *env, int argc,
 
   start = enif_monotonic_time(ERL_NIF_USEC);
 
-  if (!enif_get_list_length(env, argv[0], &len)) {
+  if (!enif_get_list_length(env, argv[0], &len) || len > G_MAXINT) {
     error("Failed to get list length");
     ret = enif_make_badarg(env);
     goto exit;
@@ -135,7 +135,7 @@ ERL_NIF_TERM nif_double_array(ErlNifEnv *env, int argc,
 
   start = enif_monotonic_time(ERL_NIF_USEC);
 
-  if (!enif_get_list_length(env, argv[0], &len)) {
+  if (!enif_get_list_length(env, argv[0], &len) || len > G_MAXINT) {
     error("Failed to get list length");
     ret = enif_make_badarg(env);
     goto exit;
@@ -172,7 +172,7 @@ ERL_NIF_TERM nif_image_array(ErlNifEnv *env, int argc,
 
   start = enif_monotonic_time(ERL_NIF_USEC);
 
-  if (!enif_get_list_length(env, argv[0], &len)) {
+  if (!enif_get_list_length(env, argv[0], &len) || len > G_MAXINT) {
     error("Failed to get list length");
     ret = enif_make_badarg(env);
     goto exit;

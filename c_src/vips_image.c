@@ -79,7 +79,7 @@ ERL_NIF_TERM nif_image_new_from_image(ErlNifEnv *env, int argc,
 
   list = argv[1];
 
-  if (!enif_get_list_length(env, list, &size)) {
+  if (!enif_get_list_length(env, list, &size) || size > G_MAXINT) {
     error("Failed to get list length");
     ret = enif_make_badarg(env);
     goto exit;
@@ -332,9 +332,14 @@ ERL_NIF_TERM nif_image_new_matrix_from_array(ErlNifEnv *env, int argc,
 
   list = argv[2];
 
-  if (!enif_get_list_length(env, list, &size)) {
+  if (!enif_get_list_length(env, list, &size) || size > G_MAXINT) {
     error("Failed to get list length");
     ret = enif_make_badarg(env);
+    goto exit;
+  }
+
+  if (width <= 0 || height <= 0 || (gint64)width * height != size) {
+    ret = make_error(env, "Invalid matrix dimensions");
     goto exit;
   }
 
@@ -743,6 +748,14 @@ ERL_NIF_TERM nif_image_new_from_binary(ErlNifEnv *env, int argc,
     goto free_and_exit;
   }
 
+  // Check the buffer size without multiplying caller-supplied dimensions.
+  if (width <= 0 || height <= 0 || bands <= 0 ||
+      band_format < VIPS_FORMAT_UCHAR || band_format >= VIPS_FORMAT_LAST ||
+      bin.size / width / height / bands < vips_format_sizeof(band_format)) {
+    ret = make_error(env, "Failed to create image from memory");
+    goto free_and_exit;
+  }
+
   image = vips_image_new_from_memory(bin.data, bin.size, width, height, bands,
                                      band_format);
 
@@ -1003,12 +1016,11 @@ ERL_NIF_TERM nif_image_write_area_to_binary(ErlNifEnv *env, int argc,
   if (band_count == -1)
     band_count = vips_image_get_bands(image);
 
-  // vips operations checks boundary, this is just to get better error reporting
-  if (left + width > vips_image_get_width(image) ||
-      top + height > vips_image_get_height(image) || left < 0 || top < 0 ||
-      width <= 0 || height <= 0 ||
-      band_start + band_count > vips_image_get_bands(image) || band_start < 0 ||
-      band_count <= 0) {
+  // Subtract only after checking the sign to avoid overflowing start + size.
+  if (left < 0 || top < 0 || band_start < 0 || width <= 0 || height <= 0 ||
+      band_count <= 0 || left > vips_image_get_width(image) - width ||
+      top > vips_image_get_height(image) - height ||
+      band_start > vips_image_get_bands(image) - band_count) {
     error("Bad extract area, left: %d, top: %d, width: %d, height: %d, "
           "band_start: %d, band_count: %d",
           left, top, width, height, band_start, band_count);

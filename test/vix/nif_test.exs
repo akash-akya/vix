@@ -36,6 +36,24 @@ defmodule Vix.NifTest do
                Nif.nif_image_set_metadata(image, "key", "VipsArrayDouble", Nif.nif_int_array([1]))
     end
 
+    test "extract area checks do not overflow at the signed integer limit" do
+      {:ok, image} = Nif.nif_image_new_from_file(img_path("puppies.jpg"))
+      max = 2_147_483_647
+
+      for params <- [[1, 0, max, 1, 0, 1], [0, 1, 1, max, 0, 1], [0, 0, 1, 1, 1, max]] do
+        assert {:error, "Bad extract area" <> _} =
+                 Nif.nif_image_write_area_to_binary(image, params)
+      end
+    end
+
+    test "raw image dimensions and format must fit the input buffer" do
+      max = 2_147_483_647
+      assert {:error, _} = Nif.nif_image_new_from_binary(<<0>>, max, max, max, 0)
+      assert {:error, _} = Nif.nif_image_new_from_binary(<<0>>, 1, 1, 1, -1)
+      assert {:error, _} = Nif.nif_image_new_from_binary(<<0>>, 1, 1, 1, 2)
+      assert {:error, _} = Nif.nif_image_new_matrix_from_array(max, max, [1.0], 1.0, 0.0)
+    end
+
     test "integer metadata keeps its full width" do
       {:ok, image} = Nif.nif_image_new()
 
