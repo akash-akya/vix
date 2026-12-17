@@ -46,8 +46,11 @@ jobs:
           key: linux-x64-test-${{ hashFiles('mix.lock', 'build_scripts/precompiler.exs') }}
       - run: mix deps.get --check-locked
       - name: Test the default build from local sources
+        env:
+          MIX_ENV: test
         run: |
-          mix test
+          mix compile --warnings-as-errors
+          mix test --warnings-as-errors
           test -f _build/test/lib/vix/vix_build/obj/vix.o
           test ! -L _build/test/lib/vix/priv
       - name: Package this commit
@@ -58,6 +61,20 @@ jobs:
           mkdir -p _build/prod/lib/vix/vix_build
           cp _build/test/lib/vix/vix_build/*.tar.gz _build/prod/lib/vix/vix_build/
           mix elixir_make.precompile
+      - name: Compile the unpacked Hex package from source
+        if: steps.changes.outputs.docs_only != 'true'
+        env:
+          MIX_ENV: prod
+          MIX_DEPS_PATH: ${{ github.workspace }}/deps
+          VIX_COMPILATION_MODE: PRECOMPILED_LIBVIPS
+        run: |
+          package="$RUNNER_TEMP/package"
+          mix hex.build --unpack --output "$package"
+          cp mix.lock "$package/"
+          mkdir -p "$package/_build/prod/lib/vix/vix_build"
+          cp _build/test/lib/vix/vix_build/*.tar.gz "$package/_build/prod/lib/vix/vix_build/"
+          cd "$package"
+          mix compile --warnings-as-errors
       - name: Install and test the archive without a compiler fallback
         if: steps.changes.outputs.docs_only != 'true'
         env:
@@ -106,6 +123,9 @@ jobs:
 
   lint:
     name: Lint & Type Check
+    env:
+      CC: gcc
+      CFLAGS: -fanalyzer -Wformat=2 -Wformat-security
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -135,7 +155,7 @@ jobs:
       - run: mix deps.get --check-locked
       - run: mix deps.unlock --check-unused
       - run: mix format --check-formatted
-      - run: mix format --check-formatted scripts/verify_release.exs
       - run: mix compile --warnings-as-errors
+      - run: mix docs --warnings-as-errors
       - run: mix credo --strict
       - run: mix dialyzer --format github
