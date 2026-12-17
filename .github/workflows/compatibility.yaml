@@ -1,0 +1,68 @@
+name: Compatibility
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      target:
+        type: choice
+        description: Compatibility check
+        options: [upstream, armv7]
+
+permissions:
+  contents: read
+
+jobs:
+  upstream:
+    if: github.event_name == 'schedule' || inputs.target == 'upstream'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VIX_COMPILATION_MODE: PLATFORM_PROVIDED_LIBVIPS
+      VIX_LIBVIPS_PREFIX: ${{ github.workspace }}/.libvips/upstream
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          otp-version: 29.x
+          elixir-version: 1.20.x
+      - name: Build the latest libvips release in a private prefix
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            meson ninja-build pkg-config libarchive-dev libcfitsio-dev libcgif-dev \
+            libexif-dev libexpat1-dev libffi-dev libfftw3-dev libheif-dev \
+            libheif-plugin-aomenc libheif-plugin-x265 libhwy-dev libimagequant-dev \
+            libjpeg-dev libjxl-dev liblcms2-dev libmatio-dev libnifti-dev \
+            libopenexr-dev libopenjp2-7-dev libopenslide-dev libpango1.0-dev \
+            libpng-dev libpoppler-glib-dev librsvg2-dev libtiff-dev libwebp-dev
+          scripts/build_libvips.sh "$VIX_LIBVIPS_PREFIX"
+      - run: mix deps.get --check-locked
+      - run: mix test
+
+  armv7:
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'armv7'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the source suite on 32-bit ARM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user-static binfmt-support
+          sudo update-binfmts --enable qemu-arm
+          git archive HEAD | docker run --rm -i --platform linux/arm/v7 -w /workspace \
+            debian:trixie-slim@sha256:48eaa9c0eb1539be4b068b8239f1c938bd929066f4a7e62f912357f8bd4e915b \
+            bash -ec '
+              tar xf -
+              apt-get update
+              apt-get install -y ca-certificates build-essential elixir erlang-dev erlang-xmerl
+              mix local.hex --force
+              mix local.rebar --force
+              mix deps.get --check-locked
+              mix test
+            '

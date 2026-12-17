@@ -4,312 +4,138 @@ on:
     branches: [master, dev]
   pull_request:
     branches: [master, dev]
+  workflow_dispatch:
+
 permissions:
   contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
 jobs:
   linux:
+    name: Linux x64
     runs-on: ubuntu-24.04
-    name: Test Compiled - Elixir ${{matrix.elixir}} / OTP ${{matrix.otp}}
-    timeout-minutes: 45
-    env:
-      VIX_COMPILATION_MODE: PLATFORM_PROVIDED_LIBVIPS
-    strategy:
-      matrix:
-        include:
-          - elixir: 1.18.x
-            otp: 27.x
-          - elixir: 1.19.x
-            otp: 27.x
-          - elixir: 1.19.x
-            otp: 28.x
-          - elixir: 1.20.0-rc.1-otp-28
-            otp: 28.x
-    steps:
-      - uses: erlef/setup-beam@v1
-        with:
-          otp-version: ${{matrix.otp}}
-          elixir-version: ${{matrix.elixir}}
-
-      - name: Checkout code
-        uses: actions/checkout@v5
-
-      - name: Install libvips build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            meson pkg-config \
-            libarchive-dev libcfitsio-dev libcgif-dev \
-            libexif-dev libexpat1-dev libffi-dev \
-            libfftw3-dev libheif-dev libheif-plugin-aomenc \
-            libheif-plugin-x265 libhwy-dev libimagequant-dev \
-            libjpeg-dev libjxl-dev liblcms2-dev \
-            libmatio-dev libnifti-dev libopenexr-dev \
-            libopenjp2-7-dev libopenslide-dev libpango1.0-dev \
-            libpng-dev libpoppler-glib-dev librsvg2-dev \
-            libtiff5-dev libwebp-dev
-
-      - name: Get latest version of libvips
-        run: |
-          VIPS_LATEST_TAG=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/libvips/libvips/releases/latest)
-          VIPS_LATEST_TAG=${VIPS_LATEST_TAG##*/}
-          VIPS_LATEST_RELEASE="https://codeload.github.com/libvips/libvips/tar.gz/${VIPS_LATEST_TAG}"
-          echo "VIPS_LATEST_TAG=${VIPS_LATEST_TAG}" >> $GITHUB_ENV
-          echo "VIPS_LATEST_RELEASE=${VIPS_LATEST_RELEASE}" >> $GITHUB_ENV
-
-      - name: Cache libvips artifacts
-        uses: actions/cache@v5
-        id: vips-cache
-        with:
-          path: vips
-          key: ${{ runner.os }}-vips-${{ env.VIPS_LATEST_RELEASE }}
-
-      - name: Compile libvips from source
-        if: steps.vips-cache.outputs.cache-hit != 'true'
-        run: |
-          set -e
-          rm -rf vips
-          mkdir vips
-          echo "Downloading libvips ${VIPS_LATEST_TAG} from: ${VIPS_LATEST_RELEASE}"
-          curl -fsSL --retry 3 "${VIPS_LATEST_RELEASE}" | tar xz -C ./vips --strip-components=1
-          cd vips
-          echo "Setting up meson build..."
-          meson setup build -Ddeprecated=false -Dmagick=disabled \
-            || { echo "Meson setup failed:"; cat build/meson-logs/meson-log.txt; exit 1; }
-          echo "Compiling libvips..."
-          meson compile -C build \
-            || { echo "Compilation failed"; exit 1; }
-
-      - name: Install libvips
-        run: |
-          cd vips
-          sudo meson install -C build
-          sudo ldconfig -v
-
-      - name: Cache Dependencies
-        id: mix-cache
-        uses: actions/cache@v5
-        with:
-          path: |
-            deps
-            _build
-          key: ${{ runner.os }}-test-${{ matrix.otp }}-${{ matrix.elixir }}-${{ hashFiles('mix.lock') }}
-
-      - name: Install Dependencies
-        if: steps.mix-cache.outputs.cache-hit != 'true'
-        run: mix deps.get
-      - run: mix test --trace
-
-  windows:
-    needs: linux-precompiled-libvips
-    if: needs.linux-precompiled-libvips.outputs.docs_only != 'true'
-    uses: ./.github/workflows/windows.yaml
-
-  linux-precompiled-libvips:
+    timeout-minutes: 15
     outputs:
       docs_only: ${{ steps.changes.outputs.docs_only }}
-    runs-on: ubuntu-24.04
-    name: Test Pre-compiled libvips - Elixir ${{matrix.elixir}} / OTP ${{matrix.otp}}
-    timeout-minutes: 30
-    strategy:
-      matrix:
-        include:
-          - elixir: 1.18.x
-            otp: 27.x
+    env:
+      ELIXIR_MAKE_CACHE_DIR: ${{ github.workspace }}/cache
     steps:
-      - uses: erlef/setup-beam@v1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          otp-version: ${{matrix.otp}}
-          elixir-version: ${{matrix.elixir}}
-
-      - name: Checkout code
-        uses: actions/checkout@v5
-        with:
+          persist-credentials: false
           fetch-depth: 2
-      - name: Skip Windows for documentation-only pull requests
-        id: changes
+      - id: changes
         if: github.event_name == 'pull_request'
         run: |
-          # The first parent of GitHub's PR merge commit is the base branch.
+          # HEAD is the PR merge commit. Its first parent is the base branch.
           if git diff --quiet HEAD^1 HEAD -- . ':(exclude)*.md' ':(exclude)livebooks/**'; then
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
           fi
-
-      - name: Cache Dependencies
-        id: mix-cache
-        uses: actions/cache@v5
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with:
-          # _build contains compiled files. So we should not cache them
+          otp-version: 28.x
+          elixir-version: 1.19.x
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
           path: |
             deps
-          key: ${{ runner.os }}-precompiled-libvips-${{ matrix.otp }}-${{ matrix.elixir }}-${{ hashFiles('mix.lock') }}
-
-      - name: Install Dependencies
-        if: steps.mix-cache.outputs.cache-hit != 'true'
-        run: mix deps.get
-
+            _build/test/lib/vix/vix_build/*.tar.gz
+          key: linux-x64-test-${{ hashFiles('mix.lock', 'build_scripts/precompiler.exs') }}
+      - run: mix deps.get --check-locked
       - name: Test the default build from local sources
         run: |
-          mix test --trace
+          mix test
           test -f _build/test/lib/vix/vix_build/obj/vix.o
           test ! -L _build/test/lib/vix/priv
+      - name: Package this commit
+        if: steps.changes.outputs.docs_only != 'true'
+        env:
+          MIX_ENV: prod
+        run: |
+          mkdir -p _build/prod/lib/vix/vix_build
+          cp _build/test/lib/vix/vix_build/*.tar.gz _build/prod/lib/vix/vix_build/
+          mix elixir_make.precompile
+      - name: Install and test the archive without a compiler fallback
+        if: steps.changes.outputs.docs_only != 'true'
+        env:
+          MAKE: no-source-build-allowed
+          MIX_BUILD_ROOT: _build_consumer
+          VIX_COMPILATION_MODE: PRECOMPILED_NIF_AND_LIBVIPS
+        run: mix test
 
-  linux-precompiled:
-    env:
-      VIX_COMPILATION_MODE: PRECOMPILED_NIF_AND_LIBVIPS
-    runs-on: ubuntu-24.04
-    name: Test Pre-compiled - Elixir ${{matrix.elixir}} / OTP ${{matrix.otp}}
-    timeout-minutes: 30
+  native:
+    needs: linux
+    if: needs.linux.outputs.docs_only != 'true'
+    name: ${{ matrix.os }} / OTP ${{ matrix.otp }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
+      fail-fast: false
       matrix:
         include:
-          - elixir: 1.18.x
+          - os: ubuntu-24.04-arm
+            otp: 29.x
+            elixir: 1.20.x
+          - os: macos-15
             otp: 27.x
+            elixir: 1.18.x
     steps:
-      - uses: erlef/setup-beam@v1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          otp-version: ${{matrix.otp}}
-          elixir-version: ${{matrix.elixir}}
-
-      - name: Checkout code
-        uses: actions/checkout@v5
-
-      - name: Cache Dependencies
-        id: mix-cache
-        uses: actions/cache@v5
+          persist-credentials: false
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with:
-          # _build contains compiled files. So we should not cache them
+          otp-version: ${{ matrix.otp }}
+          elixir-version: ${{ matrix.elixir }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
           path: |
             deps
-          key: ${{ runner.os }}-precompiled-nif-${{ matrix.otp }}-${{ matrix.elixir }}-${{ hashFiles('mix.lock') }}
+            _build/test/lib/vix/vix_build/*.tar.gz
+          key: ${{ matrix.os }}-test-${{ hashFiles('mix.lock', 'build_scripts/precompiler.exs') }}
+      - run: mix deps.get --check-locked
+      - run: mix test
 
-      - name: Install Dependencies
-        if: steps.mix-cache.outputs.cache-hit != 'true'
-        run: mix deps.get
-
-      - name: Remove Artifacts & Generate checksum.exs
-        run: |
-          export ELIXIR_MAKE_CACHE_DIR="$(pwd)/cache"
-          rm -rf _build/*/lib/vix "${ELIXIR_MAKE_CACHE_DIR}"
-          mix elixir_make.checksum --only-local
-
-      - run: MAKE=no-source-build-allowed mix test --trace --exclude requires_current_nif
-
-  linux-precompiled-arm:
-    runs-on: ubuntu-24.04
-    name: Test Pre-compiled ARM
-    timeout-minutes: 60
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v5
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
-        with:
-          platforms: linux/arm/v7
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Test on ARM
-        run: |
-          set -e
-          docker run --rm \
-            --platform linux/arm/v7 \
-            -v "$PWD:/workspace" \
-            -w /workspace \
-            ubuntu:25.04 \
-            bash -c "
-              set -e
-              # Verify we're running on arm
-              uname -m
-              cat /proc/cpuinfo | head -10
-              apt-get update
-              apt-get install -y ca-certificates elixir erlang-dev erlang-xmerl
-              mix local.hex --force
-              mix local.rebar --force
-              elixir --version
-              mix deps.get
-              export ELIXIR_MAKE_CACHE_DIR="$(pwd)/cache"
-              rm -rf _build/*/lib/vix "${ELIXIR_MAKE_CACHE_DIR}"
-              mix elixir_make.checksum --only-local
-              MAKE=no-source-build-allowed VIX_COMPILATION_MODE=PRECOMPILED_NIF_AND_LIBVIPS mix test --trace --exclude requires_current_nif
-            "
-
-  macos-precompiled:
-    env:
-      VIX_COMPILATION_MODE: PRECOMPILED_NIF_AND_LIBVIPS
-    runs-on: macos-15
-    name: Test macOS
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v5
-      - uses: DeterminateSystems/nix-installer-action@v22
-      - uses: DeterminateSystems/flake-checker-action@v12
-      - run: nix develop --command mix deps.get
-      - run: nix develop --command mix elixir_make.checksum --only-local
-      - run: nix develop --command env MAKE=no-source-build-allowed mix test --trace --exclude requires_current_nif
-
-  macos-precompiled-libvips:
-    runs-on: macos-15
-    name: Test macOS Pre-compiled libvips
-    timeout-minutes: 45
-    env:
-      VIX_COMPILATION_MODE: PRECOMPILED_LIBVIPS
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v5
-      - uses: DeterminateSystems/nix-installer-action@v22
-      - uses: DeterminateSystems/flake-checker-action@v12
-      - run: nix develop --command mix deps.get
-      - run: nix develop --command mix test --trace
+  windows:
+    needs: linux
+    if: needs.linux.outputs.docs_only != 'true'
+    uses: ./.github/workflows/windows.yaml
 
   lint:
-    runs-on: ubuntu-24.04
     name: Lint & Type Check
-    timeout-minutes: 30
-    strategy:
-      matrix:
-        include:
-          - elixir: 1.19.x
-            otp: 28.x
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - uses: erlef/setup-beam@v1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          otp-version: ${{matrix.otp}}
-          elixir-version: ${{matrix.elixir}}
-
-      - name: Checkout code
-        uses: actions/checkout@v5
-
-      - name: Cache Dependencies
-        id: mix-cache
-        uses: actions/cache@v5
+          persist-credentials: false
+      - name: Check workflows and build scripts
+        run: |
+          file=actionlint_1.7.12_linux_amd64.tar.gz
+          curl -fsSL --retry 3 "https://github.com/rhysd/actionlint/releases/download/v1.7.12/$file" -o "$RUNNER_TEMP/$file"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/$file" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
+          shellcheck scripts/*.sh
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        id: beam
+        with:
+          otp-version: 28.x
+          elixir-version: 1.19.x
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             deps
-            _build
-          key: ${{ runner.os }}-lint-${{ matrix.otp }}-${{ matrix.elixir }}-${{ hashFiles('mix.lock') }}
-
-      - name: Install Dependencies
-        if: steps.mix-cache.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p _build/plts
-          mix deps.get
-          mix dialyzer --plt
-
-      - run: mix clean
-      - run: mix compile --force --warnings-as-errors
+            _build/plts
+            _build/dev/lib/vix/vix_build/*.tar.gz
+          key: lint-${{ runner.arch }}-${{ steps.beam.outputs.otp-version }}-${{ steps.beam.outputs.elixir-version }}-${{ hashFiles('mix.lock', 'mix.exs', 'build_scripts/precompiler.exs') }}
+      - run: mix deps.get --check-locked
       - run: mix deps.unlock --check-unused
       - run: mix format --check-formatted
+      - run: mix format --check-formatted scripts/verify_release.exs
+      - run: mix compile --warnings-as-errors
       - run: mix credo --strict
       - run: mix dialyzer --format github

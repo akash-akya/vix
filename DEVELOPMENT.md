@@ -130,20 +130,15 @@ which only needs musl 1.2.4+.
 
 ## CI
 
-`.github/workflows/ci.yaml` runs on pushes and pull requests to `master` and
-`dev`. It covers:
-
-- Linux `PLATFORM_PROVIDED_LIBVIPS` against the latest upstream libvips release.
-- Linux `PRECOMPILED_LIBVIPS`.
-- Linux precompiled NIF mode with `mix elixir_make.checksum --only-local`.
-- ARM precompiled smoke test through Docker/QEMU.
-- macOS precompiled NIF and `PRECOMPILED_LIBVIPS` through Nix.
-- Windows x64 in all three compilation modes.
-- compile with warnings as errors, unused dependency checks, formatter, Credo,
-  and Dialyzer.
-
-`.github/workflows/precompile.yaml` runs for `v*` tags and uploads
-`cache/*.tar.gz` NIF artifacts to the matching GitHub release.
+- `ci.yaml` runs quality checks and tests the checkout on Linux x64, Linux
+  ARM64, macOS ARM64 and Windows x64. Linux x64 and Windows also install an
+  archive built from the same commit with source fallback disabled.
+  Documentation-only PRs run the Linux x64 source suite and quality checks.
+- `compatibility.yaml` checks the latest upstream libvips every Monday.
+  Run it manually to repeat that check or test 32-bit ARM under QEMU.
+- `precompile.yaml` builds and verifies the full release matrix. Run it
+  manually for a dry run. Only a matching version tag on a commit in
+  `master` history can publish.
 
 ## Release Process
 
@@ -164,8 +159,9 @@ which only needs musl 1.2.4+.
    git push origin vX.Y.Z
    ```
 
-3. Wait for `.github/workflows/precompile.yaml` to upload all NIF tarballs to
-   the GitHub release.
+3. Wait for Precompile to publish the archives and `SHA256SUMS`. The verifier
+   derives the expected archives from `mix.exs` and checks their digests,
+   contents and binary architectures. The publisher uses those same bytes.
 
 4. Generate checksums.
 
@@ -208,18 +204,10 @@ which only needs musl 1.2.4+.
 
 ### Failed Tag Build
 
-If the tag workflow fails before Hex publish, fix `master`, push the fix, move
-the tag, and force-push the tag:
-
-```bash
-git push origin master
-git tag -fa vX.Y.Z -m "Release vX.Y.Z"
-git push --force origin vX.Y.Z
-```
-
-The release workflow uses `overwrite_files: true`, so rerunning the same tag can
-replace partial GitHub release artifacts. After a Hex package is public, do not
-move the tag; publish a new patch or release-candidate version instead.
+Retry transient failures on the same tag. If an upload left a draft, inspect
+it and remove the incomplete draft before retrying publication. The workflow
+does not overwrite published assets. For code changes, fix `master` and tag
+a new version.
 
 ### Libvips Update
 

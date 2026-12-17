@@ -1,156 +1,112 @@
-name: precompile
-
+name: Precompile
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
+  workflow_dispatch:
+
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+
 jobs:
-  linux:
+  prepare:
+    if: github.event_name == 'workflow_dispatch' || !github.event.deleted
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    permissions:
-      contents: write
-    env:
-      MIX_ENV: "prod"
-    strategy:
-      matrix:
-        include:
-          - elixir: 1.18.x
-            otp: 25.x
-          - elixir: 1.19.x
-            otp: 27.x
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
-      - uses: erlef/setup-beam@v1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          otp-version: ${{matrix.otp}}
-          elixir-version: ${{matrix.elixir}}
-      - name: Cache musl toolchain archives
-        uses: actions/cache@v5
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Check the release tag and its ancestry
+        if: github.event_name == 'push'
+        run: |
+          version=$(sed -n 's/^  @version "\(.*\)"$/\1/p' mix.exs)
+          if [[ -z "$version" || "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag must match mix.exs (v$version)"
+            exit 1
+          fi
+          git merge-base --is-ancestor HEAD origin/master
+
+  unix:
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+        beam:
+          - {otp: 25.x, elixir: 1.18.x, nif: '2.16'}
+          - {otp: 27.x, elixir: 1.19.x, nif: '2.17'}
+    env:
+      ELIXIR_MAKE_CACHE_DIR: ${{ github.workspace }}/cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: toolchains
+          persist-credentials: false
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          otp-version: ${{ matrix.beam.otp }}
+          elixir-version: ${{ matrix.beam.elixir }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: runner.os == 'Linux'
+        with:
+          path: toolchains/*.tar.xz
           key: musl-toolchains-${{ hashFiles('scripts/download_toolchains.sh') }}
-      - name: Setup musl compilers
-        run: scripts/download_toolchains.sh
-      - name: Install Dependencies
+      - name: Set up Linux cross-compilers
+        if: runner.os == 'Linux'
         run: |
-          set -e
+          scripts/download_toolchains.sh
           sudo apt-get update
-          sudo apt-get install -y gcc make curl tar \
-            gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf
-          echo "$PWD/x86_64-linux-musl-cross/bin" >> $GITHUB_PATH
-          echo "$PWD/aarch64-linux-musl-cross/bin" >> $GITHUB_PATH
-      - run: |
-          set -e
-          mix deps.get
-          MIX_ENV=test mix test
-      - name: Pre-compile NIF library
-        run: |
-          set -e
-          export ELIXIR_MAKE_CACHE_DIR=$(pwd)/cache
-          mkdir -p "${ELIXIR_MAKE_CACHE_DIR}"
-          mix elixir_make.precompile
-          for archive in cache/*.tar.gz; do
-            tar -tzf "$archive" LICENSE precompiled_libvips/{THIRD-PARTY-NOTICES.md,versions.json}
-          done
-      - uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
-        with:
-          overwrite_files: true
-          files: |
-            cache/*.tar.gz
-
-  macos:
-    runs-on: macos-15
-    timeout-minutes: 60
-    permissions:
-      contents: write
-    env:
-      MIX_ENV: "prod"
-    strategy:
-      matrix:
-        include:
-          - elixir: '1.18.0'
-            otp: '25.1'
-          - elixir: '1.19.0'
-            otp: '27.0'
-    steps:
-      - uses: actions/checkout@v5
-      - name: Install asdf
-        uses: asdf-vm/actions/setup@v4
-
-      - name: Cache asdf
-        id: asdf-cache
-        uses: actions/cache@v5
-        with:
-          path: ~/.asdf
-          key: asdf-${{ runner.os }}-build-${{ matrix.otp }}-${{ matrix.elixir }}
-
-      - if: ${{ steps.asdf-cache.outputs.cache-hit != 'true' }}
-        name: Install Erlang & Elixir
+          sudo apt-get install -y gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf
+          echo "$PWD/x86_64-linux-musl-cross/bin" >> "$GITHUB_PATH"
+          echo "$PWD/aarch64-linux-musl-cross/bin" >> "$GITHUB_PATH"
+      - run: mix deps.get --check-locked
+      - run: MIX_ENV=prod mix elixir_make.precompile
+      - name: Test the host archive
         env:
-          ELIXIR_VERSION: ${{ matrix.elixir }}
-          OTP_VERSION: ${{ matrix.otp }}
+          MAKE: no-source-build-allowed
+          VIX_COMPILATION_MODE: PRECOMPILED_NIF_AND_LIBVIPS
+        run: mix test
+      - name: Decode and encode with the x64 musl archive
+        if: runner.os == 'Linux' && matrix.beam.nif == '2.17'
         run: |
-          set -e
-          asdf plugin add erlang
-          asdf install erlang ${OTP_VERSION}
-
-          ELIXIR_OTP_VERSION=$(echo $OTP_VERSION | cut -d. -f1)
-          asdf plugin add elixir
-          asdf install elixir ${ELIXIR_VERSION}-otp-${ELIXIR_OTP_VERSION}
-
-      - name: Setup Erlang & Elixir
-        env:
-          ELIXIR_VERSION: ${{ matrix.elixir }}
-          OTP_VERSION: ${{ matrix.otp }}
-        run: |
-          set -e
-          asdf set --home erlang ${OTP_VERSION}
-          ELIXIR_OTP_VERSION=$(echo $OTP_VERSION | cut -d. -f1)
-          asdf set --home elixir ${ELIXIR_VERSION}-otp-${ELIXIR_OTP_VERSION}
-
-      - name: Install hex & rebar
-        run: |
-          set -e
-          mix local.hex --force
-          mix local.rebar --force
-      - run: |
-          set -e
-          mix deps.get
-          MIX_ENV=test mix test
-
-      - name: Pre-compile NIF library
-        run: |
-          set -e
-          export ELIXIR_MAKE_CACHE_DIR=$(pwd)/cache
-          mkdir -p "${ELIXIR_MAKE_CACHE_DIR}"
-          mix elixir_make.precompile
-          for archive in cache/*.tar.gz; do
-            tar -tzf "$archive" LICENSE precompiled_libvips/{THIRD-PARTY-NOTICES.md,versions.json}
-          done
-      - uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
+          docker run --rm -i -v "$PWD:/src:ro" -w /src \
+            alpine:3.23@sha256:644c1ad8fc45cc581ab1b5ea7ec1bebc9b037fd4801ad697ca124deb3f9c9332 \
+            sh -e <<'ALPINE'
+          apk add --no-cache elixir libstdc++
+          mkdir -p /tmp/vix/ebin /tmp/vix/priv
+          tar -xzf cache/*-x86_64-linux-musl-*.tar.gz -C /tmp/vix/priv
+          elixir -pa /tmp/vix/ebin -r lib/vix/nif.ex -e '
+            {:ok, image} = Vix.Nif.nif_image_new_from_file("test/images/puppies.jpg")
+            {:ok, <<137, "PNG", _::binary>>} = Vix.Nif.nif_image_write_to_buffer(image, ".png")
+          '
+          ALPINE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          overwrite_files: true
-          files: |
-            cache/*.tar.gz
+          name: nif-${{ runner.os }}-${{ matrix.beam.nif }}
+          path: |
+            cache/*.tar.gz*
+            checksum.exs
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
 
   windows:
+    needs: prepare
     strategy:
+      fail-fast: false
       matrix:
         include:
-          - elixir: 1.18.x
-            otp: 25.x
-            nif: '2.16'
-          - elixir: 1.19.x
-            otp: 27.x
-            nif: '2.17'
+          - {otp: 25.x, elixir: 1.18.x, nif: '2.16'}
+          - {otp: 27.x, elixir: 1.19.x, nif: '2.17'}
     uses: ./.github/workflows/windows.yaml
     with:
+      release: true
       otp: ${{ matrix.otp }}
       elixir: ${{ matrix.elixir }}
       nif: ${{ matrix.nif }}
@@ -164,19 +120,20 @@ jobs:
       MAKE: no-source-build-allowed
       VIX_COMPILATION_MODE: PRECOMPILED_NIF_AND_LIBVIPS
     steps:
-      - uses: actions/checkout@v5
-      - uses: erlef/setup-beam@v1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with:
           otp-version: 29.x
           elixir-version: 1.20.x
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: windows-2.17
-      - run: mix deps.get
+          name: nif-Windows-2.17
+      - run: mix deps.get --check-locked
       - name: Test OTP 29 fallback to NIF 2.17
         run: mix test
-      - name: Inspect Hex package
-        run: mix hex.build --unpack --output package
+      - run: mix hex.build --unpack --output package
       - name: Assemble release from packaged sources
         working-directory: package
         env:
@@ -193,18 +150,55 @@ jobs:
             throw "Release failed to load libvips: $version"
           }
 
-  publish-windows:
-    needs: windows-consumer
+  verify:
+    needs: [unix, windows]
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      artifact: ${{ steps.bundle.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          otp-version: 28.x
+          elixir-version: 1.19.x
+          install-hex: false
+          install-rebar: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: nif-*
+          path: incoming
+      - run: elixir scripts/verify_release.exs incoming release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: bundle
+        with:
+          name: release-${{ github.run_attempt }}
+          path: release/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [verify, windows-consumer]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: windows-*
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            windows-2.16/cache/*.tar.gz
-            windows-2.17/cache/*.tar.gz
-          fail_on_unmatched_files: true
+          artifact-ids: ${{ needs.verify.outputs.artifact }}
+          merge-multiple: true
+          path: release
+      - name: Publish verified archives
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum --check --strict SHA256SUMS
+          test "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes SHA256SUMS ./*.tar.gz
