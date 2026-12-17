@@ -90,7 +90,10 @@ else
 		LDFLAGS += -Wl,-rpath,@loader_path/precompiled_libvips/lib
 		RUNTIME_LIB = $(PRECOMPILED_LIBVIPS_PATH)/lib/libvips-cpp.*.dylib
 	else ifeq ($(UNAME_SYS), Linux)
-		LDFLAGS += -Wl,-s -Wl,--disable-new-dtags -Wl,-rpath='$$ORIGIN/precompiled_libvips/lib'
+		ifeq ($(filter -g%,$(CFLAGS)),)
+			LDFLAGS += -Wl,-s
+		endif
+		LDFLAGS += -Wl,--disable-new-dtags -Wl,-rpath='$$ORIGIN/precompiled_libvips/lib'
 		RUNTIME_LIB = $(PRECOMPILED_LIBVIPS_PATH)/lib/libvips-cpp.so.*
 	endif
 	LDLIBS += $(RUNTIME_LIB)

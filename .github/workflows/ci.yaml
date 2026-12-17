@@ -53,6 +53,13 @@ jobs:
           mix test --warnings-as-errors
           test -f _build/test/lib/vix/vix_build/obj/vix.o
           test ! -L _build/test/lib/vix/priv
+      - name: Verify Linux NIF hardening
+        run: |
+          nif=_build/test/lib/vix/priv/vix.so
+          readelf -lW "$nif" | grep GNU_RELRO
+          readelf -d "$nif" | grep BIND_NOW
+          nm -D "$nif" | grep __stack_chk_fail
+          test "$(nm -D --defined-only --format=just-symbols "$nif")" = nif_init
       - name: Package this commit
         if: steps.changes.outputs.docs_only != 'true'
         env:
@@ -82,6 +89,17 @@ jobs:
           MIX_BUILD_ROOT: _build_consumer
           VIX_COMPILATION_MODE: PRECOMPILED_NIF_AND_LIBVIPS
         run: mix test
+      - name: Test the NIF with AddressSanitizer and UBSan
+        if: steps.changes.outputs.docs_only != 'true'
+        env:
+          MIX_ENV: test
+          CFLAGS: -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all
+          LDFLAGS: -fsanitize=address,undefined
+          # LeakSanitizer would also report allocations retained by the BEAM.
+          ASAN_OPTIONS: detect_leaks=0
+        run: |
+          mix compile.elixir_make
+          LD_PRELOAD="$(gcc -print-file-name=libasan.so)" mix test --no-compile
 
   native:
     needs: linux

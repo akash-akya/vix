@@ -55,6 +55,13 @@ jobs:
           VIX_COMPILATION_MODE: PRECOMPILED_LIBVIPS
         run: mix test
 
+      - name: Verify Control Flow Guard
+        run: |
+          $headers = dumpbin /headers /loadconfig _build/test/lib/vix/priv/vix.dll
+          if ($LASTEXITCODE -ne 0 -or !($headers -match 'CF Instrumented')) {
+            throw 'Control Flow Guard is missing from vix.dll'
+          }
+
       - name: Test with an external SDK in a path containing spaces
         if: ${{ !inputs.release }}
         env:
