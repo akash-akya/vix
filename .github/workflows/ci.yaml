@@ -54,12 +54,7 @@ jobs:
           test -f _build/test/lib/vix/vix_build/obj/vix.o
           test ! -L _build/test/lib/vix/priv
       - name: Verify Linux NIF hardening
-        run: |
-          nif=_build/test/lib/vix/priv/vix.so
-          readelf -lW "$nif" | grep GNU_RELRO
-          readelf -d "$nif" | grep BIND_NOW
-          nm -D "$nif" | grep __stack_chk_fail
-          test "$(nm -D --defined-only --format=just-symbols "$nif")" = nif_init
+        run: scripts/check_linux_nif.sh _build/test/lib/vix/priv/vix.so
       - name: Package this commit
         if: steps.changes.outputs.docs_only != 'true'
         env:
