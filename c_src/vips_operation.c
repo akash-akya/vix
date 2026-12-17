@@ -445,7 +445,7 @@ ERL_NIF_TERM nif_vips_flag_list(ErlNifEnv *env, int argc,
 
       if (g_strcmp0(nick, "last") != 0) {
         flag_atom = make_atom(env, flag_class->values[j].value_name);
-        flag_int = enif_make_int(env, flag_class->values[j].value);
+        flag_int = enif_make_uint(env, flag_class->values[j].value);
 
         tuple = enif_make_tuple2(env, flag_atom, flag_int);
         flag_values = enif_make_list_cell(env, tuple, flag_values);
