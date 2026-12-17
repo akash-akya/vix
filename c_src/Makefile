@@ -42,6 +42,7 @@ UNAME_ARCH := $(shell uname -m 2>/dev/null || echo Unknown)
 
 # Base compiler flags
 BASE_CFLAGS = -O2 -Wall -Werror -Wextra -Wno-unused-parameter -Wmissing-prototypes -std=c11
+BASE_CFLAGS += -fstack-protector-strong -fvisibility=hidden
 
 # Platform-specific flags
 ifeq ($(UNAME_SYS), Darwin)
@@ -49,6 +50,10 @@ ifeq ($(UNAME_SYS), Darwin)
 	LDFLAGS += -undefined dynamic_lookup
 else ifeq ($(UNAME_SYS), Linux)
 	CFLAGS += $(BASE_CFLAGS)
+	ifeq ($(findstring _FORTIFY_SOURCE,$(CFLAGS)),)
+		CFLAGS += -D_FORTIFY_SOURCE=2
+	endif
+	LDFLAGS += -Wl,-z,relro,-z,now
 endif
 
 # flags that are common to all platform
