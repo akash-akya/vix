@@ -72,7 +72,8 @@ static VipsArrayImage *erl_list_to_vips_image_array(ErlNifEnv *env,
       return NULL;
     }
 
-    if (!erl_term_to_g_object(env, head, (GObject **)&img)) {
+    img = erl_term_to_g_object(env, head, VIPS_TYPE_IMAGE);
+    if (!img) {
       error("failed to get VipsImage");
       return NULL;
     }

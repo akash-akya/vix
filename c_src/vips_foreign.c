@@ -146,7 +146,8 @@ ERL_NIF_TERM nif_foreign_find_load_source(ErlNifEnv *env, int argc,
 
   start = enif_monotonic_time(ERL_NIF_USEC);
 
-  if (!erl_term_to_g_object(env, argv[0], (GObject **)&source)) {
+  source = erl_term_to_g_object(env, argv[0], VIPS_TYPE_SOURCE);
+  if (!source) {
     ret = make_error(env, "Failed to get VipsSource");
     goto exit;
   }

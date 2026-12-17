@@ -24,6 +24,18 @@ defmodule Vix.NifTest do
   describe "current native implementation" do
     @describetag :requires_current_nif
 
+    test "image, source and boxed resources are not interchangeable" do
+      {:ok, image} = Nif.nif_image_new()
+      {:ok, source} = Nif.nif_source_new_from_binary("data")
+
+      assert {:error, _} = Nif.nif_image_kill(source)
+      assert {:error, _} = Nif.nif_image_new_from_source(image, "")
+      assert {:error, _} = Nif.nif_image_set_metadata(image, "key", "VipsImage", source)
+
+      assert {:error, _} =
+               Nif.nif_image_set_metadata(image, "key", "VipsArrayDouble", Nif.nif_int_array([1]))
+    end
+
     test "integer metadata keeps its full width" do
       {:ok, image} = Nif.nif_image_new()
 

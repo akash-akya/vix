@@ -150,7 +150,9 @@ static VixResult set_boxed(ErlNifEnv *env, ERL_NIF_TERM term, GValue *gvalue) {
   gpointer ptr = NULL;
   VixResult res;
 
-  if (!erl_term_to_g_boxed(env, term, &ptr)) {
+  GType type;
+  if (!erl_term_boxed_type(env, term, &type) || type != G_VALUE_TYPE(gvalue) ||
+      !erl_term_to_g_boxed(env, term, &ptr)) {
     SET_ERROR_RESULT(env, "failed to get boxed pointer from erl term", res);
     return res;
   }
@@ -165,7 +167,8 @@ static VixResult set_g_object(ErlNifEnv *env, ERL_NIF_TERM term,
   GObject *obj;
   VixResult res;
 
-  if (!erl_term_to_g_object(env, term, &obj)) {
+  obj = erl_term_to_g_object(env, term, G_VALUE_TYPE(gvalue));
+  if (!obj) {
     SET_ERROR_RESULT(env, "failed to get GObject argument", res);
     return res;
   }
@@ -226,6 +229,12 @@ static VixResult get_enum_as_atom(ErlNifEnv *env, GValue *gvalue) {
 
   enum_int = g_value_get_enum(gvalue);
   enum_value = g_enum_get_value(enum_class, enum_int);
+  if (!enum_value) {
+    VixResult res;
+    g_type_class_unref(enum_class);
+    SET_ERROR_RESULT(env, "unknown enum value", res);
+    return res;
+  }
   enum_term = enif_make_atom(env, enum_value->value_name);
 
   g_type_class_unref(enum_class);
@@ -257,9 +266,15 @@ static VixResult get_flags_as_atoms(ErlNifEnv *env, GValue *gvalue) {
 
   while (flags > 0) {
     if (flags & 0x01) {
-      flag = 1 << bit_pos;
+      flag = 1U << bit_pos;
 
       flags_value = g_flags_get_first_value(flags_class, flag);
+      if (!flags_value) {
+        VixResult res;
+        g_type_class_unref(flags_class);
+        SET_ERROR_RESULT(env, "unknown flag value", res);
+        return res;
+      }
       flag_term = enif_make_atom(env, flags_value->value_name);
 
       flags_list = enif_make_list_cell(env, flag_term, flags_list);
