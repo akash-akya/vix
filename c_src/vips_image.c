@@ -489,11 +489,31 @@ exit:
   return ret;
 }
 
+// Different Erlang resources can point to the same native image.
+static bool metadata_references_image(const GValue *value, VipsImage *image) {
+  if (G_VALUE_HOLDS_OBJECT(value))
+    return g_value_get_object(value) == image;
+
+  if (G_VALUE_HOLDS(value, VIPS_TYPE_ARRAY_IMAGE)) {
+    int count;
+    VipsImage **images = vips_value_get_array_image(value, &count);
+    for (int i = 0; i < count; i++) {
+      if (images[i] == image)
+        return true;
+    }
+  }
+
+  return false;
+}
+
 static ERL_NIF_TERM set_metadata(ErlNifEnv *env, VipsImage *image,
                                  const char *name, GType type,
                                  ERL_NIF_TERM value) {
   GValue gvalue = G_VALUE_INIT;
   VixResult res = erl_term_to_g_value(env, type, value, &gvalue);
+
+  if (res.is_success && metadata_references_image(&gvalue, image))
+    SET_ERROR_RESULT(env, "Image metadata cannot reference its own image", res);
 
   if (res.is_success)
     vips_image_set(image, name, &gvalue);
