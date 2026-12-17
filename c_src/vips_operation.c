@@ -156,11 +156,11 @@ static VixResult set_operation_properties(ErlNifEnv *env, VipsOperation *op,
     }
 
     res = set_g_value_from_erl_term(env, pspec, tup[1], &gvalue);
+    if (res.is_success)
+      g_object_set_property(G_OBJECT(op), name, &gvalue);
+    g_value_unset(&gvalue);
     if (!res.is_success)
       return res;
-
-    g_object_set_property(G_OBJECT(op), name, &gvalue);
-    g_value_unset(&gvalue);
   }
 
   SET_VIX_RESULT(res, list);

@@ -36,6 +36,15 @@ defmodule Vix.NifTest do
                Nif.nif_image_set_metadata(image, "key", "VipsArrayDouble", Nif.nif_int_array([1]))
     end
 
+    test "array constructors reject invalid elements" do
+      {:ok, image} = Nif.nif_image_new()
+      {:ok, source} = Nif.nif_source_new_from_binary("data")
+
+      assert_raise ArgumentError, fn -> Nif.nif_int_array([1, :invalid]) end
+      assert_raise ArgumentError, fn -> Nif.nif_double_array([1.0, :invalid]) end
+      assert_raise ArgumentError, fn -> Nif.nif_image_array([image, source]) end
+    end
+
     test "extract area checks do not overflow at the signed integer limit" do
       {:ok, image} = Nif.nif_image_new_from_file(img_path("puppies.jpg"))
       max = 2_147_483_647

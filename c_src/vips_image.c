@@ -85,7 +85,11 @@ ERL_NIF_TERM nif_image_new_from_image(ErlNifEnv *env, int argc,
     goto exit;
   }
 
-  array = g_new(double, size);
+  array = g_try_new(double, size);
+  if (size && !array) {
+    ret = make_error(env, "Failed to allocate image array");
+    goto exit;
+  }
 
   for (guint i = 0; i < size; i++) {
     if (!enif_get_list_cell(env, list, &head, &list)) {
@@ -355,7 +359,11 @@ ERL_NIF_TERM nif_image_new_matrix_from_array(ErlNifEnv *env, int argc,
     goto exit;
   }
 
-  array = g_new(double, size);
+  array = g_try_new(double, size);
+  if (size && !array) {
+    ret = make_error(env, "Failed to allocate image array");
+    goto exit;
+  }
 
   for (guint i = 0; i < size; i++) {
     if (!enif_get_list_cell(env, list, &head, &list)) {
@@ -515,19 +523,13 @@ ERL_NIF_TERM nif_image_update_metadata(ErlNifEnv *env, int argc,
 
   res = erl_term_to_g_value(env, type, argv[2], &gvalue);
 
-  if (!res.is_success) {
-    ret = enif_make_tuple2(env, ATOM_ERROR, res.result);
-    goto exit;
-  }
-
-  vips_image_set(image, name, &gvalue);
-  g_value_unset(&gvalue);
-
   if (res.is_success) {
+    vips_image_set(image, name, &gvalue);
     ret = ATOM_OK;
   } else {
     ret = enif_make_tuple2(env, ATOM_ERROR, res.result);
   }
+  g_value_unset(&gvalue);
 
 exit:
   notify_consumed_timeslice(env, start, enif_monotonic_time(ERL_NIF_USEC));
@@ -573,19 +575,13 @@ ERL_NIF_TERM nif_image_set_metadata(ErlNifEnv *env, int argc,
 
   res = erl_term_to_g_value(env, type, argv[3], &gvalue);
 
-  if (!res.is_success) {
-    ret = enif_make_tuple2(env, ATOM_ERROR, res.result);
-    goto exit;
-  }
-
-  vips_image_set(image, name, &gvalue);
-  g_value_unset(&gvalue);
-
   if (res.is_success) {
+    vips_image_set(image, name, &gvalue);
     ret = ATOM_OK;
   } else {
     ret = enif_make_tuple2(env, ATOM_ERROR, res.result);
   }
+  g_value_unset(&gvalue);
 
 exit:
   notify_consumed_timeslice(env, start, enif_monotonic_time(ERL_NIF_USEC));

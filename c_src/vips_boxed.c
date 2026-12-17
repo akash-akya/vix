@@ -89,7 +89,6 @@ ERL_NIF_TERM nif_int_array(ErlNifEnv *env, int argc,
 
   ASSERT_ARGC(argc, 1);
 
-  GBoxedResource *boxed_r;
   unsigned int len;
   int *array;
   VipsArrayInt *vips_array;
@@ -104,18 +103,17 @@ ERL_NIF_TERM nif_int_array(ErlNifEnv *env, int argc,
     goto exit;
   }
 
-  array = g_new(int, len);
+  array = g_try_new(int, len);
+  if (len && !array) {
+    ret = enif_raise_exception(env, make_atom(env, "enomem"));
+    goto exit;
+  }
 
-  boxed_r = enif_alloc_resource(G_BOXED_RT, sizeof(GBoxedResource));
   vips_array = erl_list_to_vips_int_array(env, argv[0], len, array);
-
-  boxed_r->boxed_type = VIPS_TYPE_ARRAY_INT;
-  boxed_r->boxed_ptr = vips_array;
-
-  ret = enif_make_resource(env, boxed_r);
-  enif_release_resource(boxed_r);
-
   g_free(array);
+
+  ret = vips_array ? boxed_to_erl_term(env, vips_array, VIPS_TYPE_ARRAY_INT)
+                   : enif_make_badarg(env);
 
 exit:
   notify_consumed_timeslice(env, start, enif_monotonic_time(ERL_NIF_USEC));
@@ -126,7 +124,6 @@ ERL_NIF_TERM nif_double_array(ErlNifEnv *env, int argc,
                               const ERL_NIF_TERM argv[]) {
   ASSERT_ARGC(argc, 1);
 
-  GBoxedResource *boxed_r;
   unsigned int len;
   double *array;
   VipsArrayDouble *vips_array;
@@ -141,18 +138,17 @@ ERL_NIF_TERM nif_double_array(ErlNifEnv *env, int argc,
     goto exit;
   }
 
-  array = g_new(double, len);
+  array = g_try_new(double, len);
+  if (len && !array) {
+    ret = enif_raise_exception(env, make_atom(env, "enomem"));
+    goto exit;
+  }
 
-  boxed_r = enif_alloc_resource(G_BOXED_RT, sizeof(GBoxedResource));
   vips_array = erl_list_to_vips_double_array(env, argv[0], len, array);
-
-  boxed_r->boxed_type = VIPS_TYPE_ARRAY_DOUBLE;
-  boxed_r->boxed_ptr = vips_array;
-
-  ret = enif_make_resource(env, boxed_r);
-  enif_release_resource(boxed_r);
-
   g_free(array);
+
+  ret = vips_array ? boxed_to_erl_term(env, vips_array, VIPS_TYPE_ARRAY_DOUBLE)
+                   : enif_make_badarg(env);
 
 exit:
   notify_consumed_timeslice(env, start, enif_monotonic_time(ERL_NIF_USEC));
@@ -163,7 +159,6 @@ ERL_NIF_TERM nif_image_array(ErlNifEnv *env, int argc,
                              const ERL_NIF_TERM argv[]) {
   ASSERT_ARGC(argc, 1);
 
-  GBoxedResource *boxed_r;
   unsigned int len;
   VipsImage **array;
   VipsArrayImage *vips_array;
@@ -178,18 +173,17 @@ ERL_NIF_TERM nif_image_array(ErlNifEnv *env, int argc,
     goto exit;
   }
 
-  array = g_new(VipsImage *, len);
+  array = g_try_new(VipsImage *, len);
+  if (len && !array) {
+    ret = enif_raise_exception(env, make_atom(env, "enomem"));
+    goto exit;
+  }
 
-  boxed_r = enif_alloc_resource(G_BOXED_RT, sizeof(GBoxedResource));
   vips_array = erl_list_to_vips_image_array(env, argv[0], len, array);
-
-  boxed_r->boxed_type = VIPS_TYPE_ARRAY_IMAGE;
-  boxed_r->boxed_ptr = vips_array;
-
-  ret = enif_make_resource(env, boxed_r);
-  enif_release_resource(boxed_r);
-
   g_free(array);
+
+  ret = vips_array ? boxed_to_erl_term(env, vips_array, VIPS_TYPE_ARRAY_IMAGE)
+                   : enif_make_badarg(env);
 
 exit:
   notify_consumed_timeslice(env, start, enif_monotonic_time(ERL_NIF_USEC));
