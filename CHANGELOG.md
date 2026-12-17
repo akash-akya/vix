@@ -1,10 +1,13 @@
 # Changelog
 
-## Unreleased
+## [0.46.0](https://github.com/akash-akya/vix/releases/tag/v0.46.0) — 2026-12-17
 
-- Add Windows x64 support.
+- Add Windows x64 support with precompiled binaries and MSVC source builds ([#238](https://github.com/akash-akya/vix/pull/238)).
+- Fix `Image.mutate/2` modifying the original image and its backing Elixir binary, even when the callback returned an error. Metadata-only edits avoid copying pixels unless the input is sequential ([#241](https://github.com/akash-akya/vix/pull/241)).
+- Prevent native memory leaks when image metadata references the image itself, directly or through an image array.
 - Preserve the full range of unsigned and 64-bit integer metadata.
-- Reject embedded NUL bytes in native string arguments.
+- Harden native builds and reject invalid resource types, out-of-bounds image regions and embedded NUL bytes in native strings.
+- Compile local C sources by default in development and test. Each Mix environment now keeps its own native build.
 
 ## [0.45.0](https://github.com/akash-akya/vix/releases/tag/v0.45.0) — 2026-12-14
 
