@@ -53,6 +53,8 @@ jobs:
           mix test --warnings-as-errors
           test -f _build/test/lib/vix/vix_build/obj/vix.o
           test ! -L _build/test/lib/vix/priv
+      - name: Verify Linux NIF hardening
+        run: scripts/check_linux_nif.sh _build/test/lib/vix/priv/vix.so
       - name: Package this commit
         if: steps.changes.outputs.docs_only != 'true'
         env:
@@ -82,6 +84,9 @@ jobs:
           MIX_BUILD_ROOT: _build_consumer
           VIX_COMPILATION_MODE: PRECOMPILED_NIF_AND_LIBVIPS
         run: mix test
+      - name: Test the NIF with AddressSanitizer and UBSan
+        if: steps.changes.outputs.docs_only != 'true'
+        run: make sanitize
 
   native:
     needs: linux

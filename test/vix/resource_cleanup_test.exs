@@ -4,6 +4,7 @@ defmodule Vix.ResourceCleanupTest do
 
   alias Vix.Vips
   alias Vix.Vips.Image
+  alias Vix.Vips.MutableOperation
 
   import Vix.Support.Images
 
@@ -30,6 +31,32 @@ defmodule Vix.ResourceCleanupTest do
 
     assert_receive {:DOWN, ^ref, :process, ^pid, :normal}
     assert eventually(fn -> Vips.tracked_get_mem() <= baseline end)
+  end
+
+  test "successive drawing mutations release earlier pixel buffers" do
+    baseline = settled_mem()
+    bytes = 512 * 512
+
+    # Let the producer exit so only the final image is held by the BEAM.
+    result =
+      Task.async(fn ->
+        pixels = :binary.copy(<<0>>, bytes)
+        {:ok, image} = Image.new_from_binary(pixels, 512, 512, 1, :VIPS_FORMAT_UCHAR)
+
+        Enum.reduce(1..6, image, fn value, previous ->
+          {:ok, edited} =
+            Image.mutate(previous, fn mutable ->
+              MutableOperation.draw_rect(mutable, [value], 0, 0, 1, 1, fill: true)
+            end)
+
+          edited
+        end)
+      end)
+      |> Task.await()
+
+    # Allow for allocation overhead, but not a second full image.
+    assert eventually(fn -> Vips.tracked_get_mem() < baseline + 2 * bytes end)
+    assert {:ok, [6]} = Image.get_pixel(result, 0, 0)
   end
 
   # images from earlier tests may still be getting freed in the background

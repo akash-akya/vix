@@ -36,10 +36,10 @@ ERL_NIF_TERM nif_g_type_from_instance(ErlNifEnv *env, int argc,
   ASSERT_ARGC(argc, 1);
 
   ERL_NIF_TERM term;
-  GObject *obj;
+  GObject *obj = erl_term_to_g_object(env, argv[0], G_TYPE_OBJECT);
   GType type;
 
-  if (erl_term_to_g_object(env, argv[0], &obj)) {
+  if (obj) {
     term = g_type_to_erl_term(env, G_TYPE_FROM_INSTANCE(obj));
     return make_ok(env, term);
   } else if (erl_term_boxed_type(env, argv[0], &type)) {

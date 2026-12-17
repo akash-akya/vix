@@ -67,6 +67,14 @@ jobs:
           echo "$PWD/aarch64-linux-musl-cross/bin" >> "$GITHUB_PATH"
       - run: mix deps.get --check-locked
       - run: MIX_ENV=prod mix elixir_make.precompile
+      - name: Verify hardening in each Linux archive
+        if: runner.os == 'Linux'
+        run: |
+          for archive in cache/*.tar.gz; do
+            echo "Checking $archive"
+            tar -xOzf "$archive" vix.so > "$RUNNER_TEMP/vix.so"
+            scripts/check_linux_nif.sh "$RUNNER_TEMP/vix.so"
+          done
       - name: Test the host archive
         env:
           MAKE: no-source-build-allowed

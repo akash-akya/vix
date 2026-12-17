@@ -45,6 +45,19 @@ make V=1 all
 Generated paths such as `_build/`, `deps/`, `cache/`, `.libvips/`,
 `toolchains/`, and `checksum.exs` should not be committed.
 
+## Sanitizers
+
+On Linux, install GCC, binutils and the GCC ASan and UBSan runtimes
+(`libasan` and `libubsan` on Fedora). Run `mix deps.get` first.
+
+```bash
+make sanitize
+make sanitize TEST=test/vix/vips/image_test.exs
+```
+
+This builds the NIF from source with the bundled SDK in `_build/sanitizers`.
+Leak detection is disabled because it also checks allocations held by the BEAM.
+
 ## Precompiled libvips
 
 Vix downloads precompiled libvips from

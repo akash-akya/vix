@@ -96,6 +96,16 @@ jobs:
           VIX_COMPILATION_MODE: PRECOMPILED_NIF_AND_LIBVIPS
         run: mix test
 
+      - name: Verify Control Flow Guard in the source and packaged NIFs
+        run: |
+          foreach ($root in '_build', '_build_consumer') {
+            $dll = "$root/test/lib/vix/priv/vix.dll"
+            $headers = dumpbin /headers /loadconfig $dll
+            if ($LASTEXITCODE -ne 0 -or !($headers -match 'CF Instrumented')) {
+              throw "Control Flow Guard is missing from $dll"
+            }
+          }
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.release
         with:

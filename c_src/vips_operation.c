@@ -21,11 +21,6 @@ static ERL_NIF_TERM ATOM_VIPS_ARGUMENT_OUTPUT;
 static ERL_NIF_TERM ATOM_VIPS_ARGUMENT_DEPRECATED;
 static ERL_NIF_TERM ATOM_VIPS_ARGUMENT_MODIFY;
 
-typedef struct _GTypeList {
-  GType *types;
-  unsigned int count;
-} GTypeList;
-
 static ERL_NIF_TERM vips_argument_flags_to_erl_terms(ErlNifEnv *env,
                                                      int flags) {
   ERL_NIF_TERM list;
@@ -156,11 +151,11 @@ static VixResult set_operation_properties(ErlNifEnv *env, VipsOperation *op,
     }
 
     res = set_g_value_from_erl_term(env, pspec, tup[1], &gvalue);
+    if (res.is_success)
+      g_object_set_property(G_OBJECT(op), name, &gvalue);
+    g_value_unset(&gvalue);
     if (!res.is_success)
       return res;
-
-    g_object_set_property(G_OBJECT(op), name, &gvalue);
-    g_value_unset(&gvalue);
   }
 
   SET_VIX_RESULT(res, list);
@@ -294,7 +289,7 @@ exit:
 static void *collect_operation_types(GType type, void *user_data) {
   gpointer g_class;
   VipsObjectClass *class;
-  GTypeList *type_list;
+  GArray *types = user_data;
 
   g_class = g_type_class_ref(type);
   class = VIPS_OBJECT_CLASS(g_class);
@@ -307,9 +302,7 @@ static void *collect_operation_types(GType type, void *user_data) {
   if (G_TYPE_IS_ABSTRACT(type))
     goto skip;
 
-  type_list = (GTypeList *)user_data;
-  type_list->types[type_list->count] = type;
-  type_list->count = type_list->count + 1;
+  g_array_append_val(types, type);
 
 skip:
   g_type_class_unref(g_class);
@@ -344,27 +337,25 @@ ERL_NIF_TERM nif_vips_operation_list(ErlNifEnv *env, int argc,
   ASSERT_ARGC(argc, 0);
 
   GType type;
-  GTypeList type_list;
+  GArray *types;
   ERL_NIF_TERM list, name;
   ErlNifTime start;
 
   start = enif_monotonic_time(ERL_NIF_USEC);
 
-  type_list.types = g_new(GType, 1024);
-  type_list.count = 0;
-
-  vips_type_map_all(VIPS_TYPE_OPERATION, collect_operation_types, &type_list);
+  types = g_array_new(FALSE, FALSE, sizeof(GType));
+  vips_type_map_all(VIPS_TYPE_OPERATION, collect_operation_types, types);
 
   list = enif_make_list(env, 0);
 
-  for (guint i = 0; i < type_list.count; i++) {
-    type = type_list.types[i];
+  for (guint i = 0; i < types->len; i++) {
+    type = g_array_index(types, GType, i);
     name = make_binary(env, vips_nickname_find(type));
     list = enif_make_list_cell(
         env, enif_make_tuple2(env, name, operation_flags(env, type)), list);
   }
 
-  g_free(type_list.types);
+  g_array_unref(types);
 
   notify_consumed_timeslice(env, start, enif_monotonic_time(ERL_NIF_USEC));
   return list;
@@ -454,7 +445,7 @@ ERL_NIF_TERM nif_vips_flag_list(ErlNifEnv *env, int argc,
 
       if (g_strcmp0(nick, "last") != 0) {
         flag_atom = make_atom(env, flag_class->values[j].value_name);
-        flag_int = enif_make_int(env, flag_class->values[j].value);
+        flag_int = enif_make_uint(env, flag_class->values[j].value);
 
         tuple = enif_make_tuple2(env, flag_atom, flag_int);
         flag_values = enif_make_list_cell(env, tuple, flag_values);

@@ -17,7 +17,7 @@ SDK = $(BUILD)\precompiled_libvips
 VIX_SDK_STAMP = "$(SDK)\.installed"
 !ENDIF
 
-CFLAGS = /nologo /O2 /MD /std:c11 /W3 /D_CRT_SECURE_NO_WARNINGS \
+CFLAGS = /nologo /O2 /MD /std:c11 /W3 /guard:cf /D_CRT_SECURE_NO_WARNINGS \
     /I"$(ERTS_INCLUDE_DIR)" /I"$(SDK)\include" \
     /I"$(SDK)\include\glib-2.0" /I"$(SDK)\lib\glib-2.0\include"
 
@@ -26,7 +26,7 @@ all: $(VIX_SDK_STAMP)
 	@if not exist "$(BUILD)" mkdir "$(BUILD)"
 	@if not exist "$(PRIV)" mkdir "$(PRIV)"
 	cl $(CFLAGS) /LD /Fo"$(BUILD)/" c_src\*.c c_src\g_object\*.c \
-	    /Fe"$(BUILD)\vix.dll" /link /MACHINE:X64 /IMPLIB:"$(BUILD)\vix.lib" "$(SDK)\lib\libvips.lib"
+	    /Fe"$(BUILD)\vix.dll" /link /GUARD:CF /MACHINE:X64 /IMPLIB:"$(BUILD)\vix.lib" "$(SDK)\lib\libvips.lib"
 	copy /Y "$(SDK)\lib\libvips-42.dll" "$(PRIV)\libvips-42.dll" >nul
 	copy /Y LICENSE "$(PRIV)\LICENSE" >nul
 	@if exist "$(VIPS_METADATA)" rmdir /S /Q "$(VIPS_METADATA)"

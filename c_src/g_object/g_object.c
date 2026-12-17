@@ -29,21 +29,20 @@ ERL_NIF_TERM nif_g_object_type_name(ErlNifEnv *env, int argc,
                                     const ERL_NIF_TERM argv[]) {
   ASSERT_ARGC(argc, 1);
 
-  GObject *obj;
-
-  if (!erl_term_to_g_object(env, argv[0], &obj))
+  GObject *obj = erl_term_to_g_object(env, argv[0], G_TYPE_OBJECT);
+  if (!obj)
     return make_error(env, "Failed to get GObject");
 
   return make_binary(env, G_OBJECT_TYPE_NAME(obj));
 }
 
-bool erl_term_to_g_object(ErlNifEnv *env, ERL_NIF_TERM term, GObject **obj) {
+gpointer erl_term_to_g_object(ErlNifEnv *env, ERL_NIF_TERM term, GType type) {
   GObjectResource *gobject_r = NULL;
-  if (enif_get_resource(env, term, G_OBJECT_RT, (void **)&gobject_r)) {
-    (*obj) = gobject_r->obj;
-    return true;
-  }
-  return false;
+  if (!enif_get_resource(env, term, G_OBJECT_RT, (void **)&gobject_r) ||
+      !G_TYPE_CHECK_INSTANCE_TYPE(gobject_r->obj, type))
+    return NULL;
+
+  return gobject_r->obj;
 }
 
 static void g_object_dtor(ErlNifEnv *env, void *ptr) {
