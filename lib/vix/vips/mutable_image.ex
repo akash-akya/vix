@@ -4,6 +4,7 @@ defmodule Vix.Vips.MutableImage do
   alias __MODULE__
   alias Vix.Type
   alias Vix.Vips.Image
+  alias Vix.Vips.Operation
 
   @moduledoc """
   Vips Mutable Image
@@ -138,7 +139,8 @@ defmodule Vix.Vips.MutableImage do
   @doc false
   @spec run_operation(t(), (Image.t() -> term())) :: term()
   def run_operation(%MutableImage{pid: pid}, operation) when is_function(operation, 1) do
-    GenServer.call(pid, {:operation, operation})
+    # The first draw may need to decode the entire image.
+    GenServer.call(pid, {:operation, operation}, :infinity)
   end
 
   @doc false
@@ -155,9 +157,20 @@ defmodule Vix.Vips.MutableImage do
 
   @impl true
   def init(image) do
-    case Image.copy_memory(image) do
-      {:ok, copy} -> {:ok, %{image: copy}}
+    # Start with a fresh header. copy_memory alone can reuse the caller's pixels.
+    with {:ok, copy} <- Operation.copy(image),
+         {:ok, copy} <- buffer_sequential_input(copy) do
+      {:ok, %{image: copy}}
+    else
       {:error, error} -> {:stop, error}
+    end
+  end
+
+  # A sequential decoder cannot rewind when the result is read again.
+  defp buffer_sequential_input(image) do
+    case Image.header_value(image, "vips-sequential") do
+      {:ok, _} -> Image.copy_memory(image)
+      {:error, _} -> {:ok, image}
     end
   end
 
@@ -183,12 +196,17 @@ defmodule Vix.Vips.MutableImage do
 
   @impl true
   def handle_call(:to_image, _from, %{image: image} = state) do
-    {:reply, Image.copy_memory(image), state}
+    {:reply, {:ok, image}, state}
   end
 
   @impl true
   def handle_call({:operation, callback}, _from, %{image: image} = state) do
-    {:reply, callback.(image), state}
+    # Drawing directly on a lazy copy retains the entire chain of prior images.
+    # Once materialized, copy_memory reuses the same private pixel buffer.
+    case Image.copy_memory(image) do
+      {:ok, writable} -> {:reply, callback.(writable), %{state | image: writable}}
+      {:error, _} = error -> {:reply, error, state}
+    end
   end
 
   @impl true

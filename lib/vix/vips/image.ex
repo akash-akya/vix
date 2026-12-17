@@ -931,10 +931,10 @@ defmodule Vix.Vips.Image do
 
   ## Use Cases
 
-  * Before performing draw operations that require memory-resident images
   * When you need to ensure consistent performance for repeated operations
-  * Creating mutable copies for in-place modifications
   * Optimizing memory access patterns for complex processing pipelines
+
+  Use `mutate/2` when editing pixels or metadata on a separate image.
 
   """
   @spec copy_memory(t()) :: {:ok, t()} | {:error, term()}
@@ -1302,7 +1302,11 @@ defmodule Vix.Vips.Image do
   end
 
   @doc """
-  Mutate an image in-place. You have to pass a function which takes MutableImage as argument. Inside the callback function, you can call functions which modify the image, such as setting or removing metadata. See `Vix.Vips.MutableImage`
+  Edit a copy of an image, leaving the original image and its backing binary unchanged.
+
+  The callback receives a `Vix.Vips.MutableImage` for metadata edits and drawing.
+  Metadata-only edits share the original pixel data. Sequential inputs are buffered
+  so the returned image can be read more than once.
 
   Return value of the callback must be one of:
 
