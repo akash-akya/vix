@@ -16,6 +16,22 @@ defmodule Vix.Vips.OperationTest do
     assert_files_equal(img_path("invert_puppies.jpg"), out_path)
   end
 
+  test "flag outputs name each bit that is set" do
+    assert {:ok, {_image, %{flags: [:VIPS_FOREIGN_SEQUENTIAL]}}} =
+             Operation.jpegload(img_path("puppies.jpg"))
+
+    alias Vix.Vips.Flag.VipsForeignFlags
+
+    assert [:VIPS_FOREIGN_NONE] == VipsForeignFlags.to_erl_term(0)
+    assert [:VIPS_FOREIGN_BIGENDIAN] == VipsForeignFlags.to_erl_term(2)
+
+    assert [:VIPS_FOREIGN_BIGENDIAN, :VIPS_FOREIGN_SEQUENTIAL] ==
+             VipsForeignFlags.to_erl_term(6)
+
+    flags = [:VIPS_FOREIGN_PARTIAL, :VIPS_FOREIGN_SEQUENTIAL]
+    assert flags == flags |> VipsForeignFlags.to_nif_term(nil) |> VipsForeignFlags.to_erl_term()
+  end
+
   test "affine" do
     {:ok, im} = Image.new_from_file(img_path("puppies.jpg"))
     assert {:ok, out} = Operation.affine(im, [1, 0, 0, 0.5])

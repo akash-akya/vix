@@ -20,7 +20,7 @@ defmodule Vix.Vips.FlagHelper do
       quote do
         # Internal module
         @moduledoc false
-        import Bitwise, only: [bor: 2]
+        import Bitwise, only: [band: 2, bor: 2, bsl: 2]
 
         @type t() :: unquote(spec)
 
@@ -46,13 +46,13 @@ defmodule Vix.Vips.FlagHelper do
         end
 
         @impl Type
-        def to_erl_term(value) do
-          Integer.to_string(value, 2)
-          |> String.codepoints()
-          |> Enum.map(fn v ->
-            {v, ""} = Integer.parse(v, 2)
-            erl_term(v)
-          end)
+        def to_erl_term(0), do: [erl_term(0)]
+
+        # one flag for each bit that is set, lowest first
+        def to_erl_term(value) when value > 0 do
+          for bit <- 0..(length(Integer.digits(value, 2)) - 1),
+              band(value, bsl(1, bit)) != 0,
+              do: erl_term(bsl(1, bit))
         end
 
         unquote(
