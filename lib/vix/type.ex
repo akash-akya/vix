@@ -57,6 +57,8 @@ defmodule Vix.Type do
   defp impl({_spec_type, _value_type}), do: :unsupported
 
   defp impl("gint"), do: GObject.Int
+  # the NIF rejects a value that does not fit in 32 bits
+  defp impl("guint"), do: GObject.UInt64
   defp impl("guint64"), do: GObject.UInt64
   defp impl("gdouble"), do: GObject.Double
   defp impl("gboolean"), do: GObject.Boolean
