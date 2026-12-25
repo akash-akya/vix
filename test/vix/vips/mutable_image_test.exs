@@ -15,6 +15,20 @@ defmodule Vix.Vips.MutableImageTest do
     assert {:ok, 0} == MutableImage.get(mim, "orientation")
   end
 
+  test "set guint" do
+    {:ok, im} = Image.new_from_file(img_path("puppies.jpg"))
+    {:ok, mim} = MutableImage.new(im)
+
+    assert :ok == MutableImage.set(mim, "count", :guint, 4_294_967_295)
+    assert {:ok, 4_294_967_295} == MutableImage.get(mim, "count")
+
+    assert {:error, _} = MutableImage.set(mim, "count", :guint, 4_294_967_296)
+
+    assert_raise ArgumentError, "expected unsigned integer. given: -1", fn ->
+      MutableImage.set(mim, "count", :guint, -1)
+    end
+  end
+
   test "set" do
     {:ok, im} = Image.new_from_file(img_path("puppies.jpg"))
     {:ok, mim} = MutableImage.new(im)
