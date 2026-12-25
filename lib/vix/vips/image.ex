@@ -92,6 +92,11 @@ defmodule Vix.Vips.Image do
   """
   @type t() :: %Image{ref: reference()}
 
+  @typedoc """
+  A complex pixel value, as `{real, imaginary}`
+  """
+  @type complex() :: {float(), float()}
+
   @impl Type
   def typespec do
     quote do
@@ -832,8 +837,10 @@ defmodule Vix.Vips.Image do
 
   list = Vix.Vips.Image.to_list(histogram)
   ```
+
+  Each band of a complex image is returned as a `{real, imaginary}` tuple.
   """
-  @spec to_list(t()) :: {:ok, list(list(list(number())))} | {:error, term}
+  @spec to_list(t()) :: {:ok, list(list(list(number() | complex())))} | {:error, term}
   def to_list(%Image{} = image) do
     with {:ok, binary} <- write_to_binary(image) do
       width = width(image)
@@ -851,7 +858,7 @@ defmodule Vix.Vips.Image do
   @doc """
   Same as `to_list!/1` but raises error instead of returning it.
   """
-  @spec to_list!(Image.t()) :: list(list(list(number()))) | no_return
+  @spec to_list!(Image.t()) :: list(list(list(number() | complex()))) | no_return
   def to_list!(%Image{} = image) do
     case to_list(image) do
       {:ok, list} -> list
@@ -1164,6 +1171,8 @@ defmodule Vix.Vips.Image do
 
   For example for RGBA image with unsigned char band format the
   return value will be a list of integer of size 4.
+
+  Each band of a complex image is returned as a `{real, imaginary}` tuple.
 
   This function is similar to `Vix.Vips.Operation.getpoint/3`,
   getpoint always returns the value as `float` but get_pixel returns
@@ -1717,7 +1726,7 @@ defmodule Vix.Vips.Image do
     end
   end
 
-  @spec binary_to_list(binary(), Vix.Vips.Enum.VipsBandFormat.t()) :: [number()]
+  @spec binary_to_list(binary(), Vix.Vips.Enum.VipsBandFormat.t()) :: [number() | complex()]
   defp binary_to_list(binary, :VIPS_FORMAT_UCHAR) do
     for <<band::native-unsigned-integer-8 <- binary>>, do: band
   end
@@ -1749,6 +1758,17 @@ defmodule Vix.Vips.Image do
   defp binary_to_list(binary, :VIPS_FORMAT_DOUBLE) do
     for <<band::native-float-64 <- binary>>, do: band
   end
+
+  defp binary_to_list(binary, :VIPS_FORMAT_COMPLEX) do
+    binary |> binary_to_list(:VIPS_FORMAT_FLOAT) |> pair_complex()
+  end
+
+  defp binary_to_list(binary, :VIPS_FORMAT_DPCOMPLEX) do
+    binary |> binary_to_list(:VIPS_FORMAT_DOUBLE) |> pair_complex()
+  end
+
+  defp pair_complex([]), do: []
+  defp pair_complex([real, imaginary | rest]), do: [{real, imaginary} | pair_complex(rest)]
 
   @spec normalize_path(String.t()) :: {:ok, String.t()} | {:error, :invalid_path}
   defp normalize_path(path) do

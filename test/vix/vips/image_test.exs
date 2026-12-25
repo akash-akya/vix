@@ -628,6 +628,22 @@ defmodule Vix.Vips.ImageTest do
     assert bin == vbin
   end
 
+  test "to_list and get_pixel return complex values as tuples" do
+    for {format, size} <- [VIPS_FORMAT_COMPLEX: 32, VIPS_FORMAT_DPCOMPLEX: 64] do
+      # 2x2 image with 2 bands, each band is a real and an imaginary part
+      bin = for value <- 1..16, into: <<>>, do: <<value::native-float-size(size)>>
+      {:ok, im} = Image.new_from_binary(bin, 2, 2, 2, format)
+
+      assert {:ok,
+              [
+                [[{1.0, 2.0}, {3.0, 4.0}], [{5.0, 6.0}, {7.0, 8.0}]],
+                [[{9.0, 10.0}, {11.0, 12.0}], [{13.0, 14.0}, {15.0, 16.0}]]
+              ]} == Image.to_list(im)
+
+      assert {:ok, [{13.0, 14.0}, {15.0, 16.0}]} == Image.get_pixel(im, 1, 1)
+    end
+  end
+
   test "get_pixel" do
     {:ok, im} = Image.new_from_file(img_path("puppies.jpg"))
     assert {:ok, [r, g, b]} = Image.get_pixel(im, 10, 10)
