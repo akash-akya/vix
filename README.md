@@ -169,9 +169,9 @@ See [libvips installation guide](https://www.libvips.org/install.html) and [DEVE
 
 ### Should I use Vix or Image?
 
-[Image](https://github.com/kipcole9/image) is a library which builds on top of Vix.
+[Image](https://github.com/elixir-image/image) is a library which builds on top of Vix.
 
-- Use [Image](https://github.com/kipcole9/image) when you need:
+- Use [Image](https://github.com/elixir-image/image) when you need:
   - A more Elixir-friendly API for common operations
   - Higher-level operations like Blurhash
   - Simple, chainable functions for common operations
